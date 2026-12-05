@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   Bell,
   Check,
   Copy,
@@ -26,7 +27,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  ResponsiveTooltip,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -529,19 +529,24 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
   });
 
   const [globalSearch, setGlobalSearch] = useState<string>('');
-  const [hourlyAnalytics, setHourlyAnalytics] = useState<Array<{ hour_bucket: string; routed_provider: string; requests: number; tokens: number }>>([]);
-
-  const loadAnalytics = useCallback(async (overrideToken?: string) => {
-    try {
-      const rows = await api<Array<{ hour_bucket: string; routed_provider: string; requests: number; tokens: number }>>('/admin/api/analytics/hourly', { overrideToken });
-      setHourlyAnalytics(Array.isArray(rows) ? rows : []);
-    } catch {
-      /* ignore analytics load error */
-    }
-  }, [api]);
+  const [selectedAnalyticsProvider, setSelectedAnalyticsProvider] = useState<string>('');
+  const [hourlyAnalytics, setHourlyAnalytics] = useState<
+    Array<{
+      hour_bucket: string;
+      routed_provider: string;
+      requests: number;
+      errors?: number;
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      tokens: number;
+    }>
+  >([]);
 
   const tokenRef = useRef<string>(authToken);
   tokenRef.current = authToken;
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const analyticsPanelRef = useRef<HTMLDivElement | null>(null);
 
   const logsContainerRef = useRef<HTMLDivElement | null>(null);
   const lastLogIdRef = useRef<number>(0);
@@ -672,6 +677,28 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
     [api]
   );
 
+  const loadAnalytics = useCallback(
+    async (overrideToken?: string) => {
+      try {
+        const rows = await api<
+          Array<{
+            hour_bucket: string;
+            routed_provider: string;
+            requests: number;
+            errors?: number;
+            prompt_tokens?: number;
+            completion_tokens?: number;
+            tokens: number;
+          }>
+        >('/admin/api/analytics/hourly', { overrideToken });
+        setHourlyAnalytics(Array.isArray(rows) ? rows : []);
+      } catch {
+        /* ignore analytics load error */
+      }
+    },
+    [api]
+  );
+
   const saveWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -739,14 +766,27 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
         loadClientKeys(overrideToken),
         loadLogs(false, overrideToken),
         loadWebhooks(overrideToken),
+        loadAnalytics(overrideToken),
       ]);
       const rejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (rejected) {
         notify((rejected.reason as Error)?.message || 'Some dashboard data failed to load', 'error');
       }
     },
-    [loadAliases, loadClientKeys, loadLogs, loadProviders, loadWebhooks, notify]
+    [loadAliases, loadAnalytics, loadClientKeys, loadLogs, loadProviders, loadWebhooks, notify]
   );
+
+  // Keyboard shortcut Ctrl+K / Cmd+K to focus global search bar
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Initial health & auth status check
   useEffect(() => {
@@ -798,13 +838,14 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       if (!authenticated) return;
       if (tab === 'providers') {
         loadProviders().catch(() => {});
+        loadAnalytics().catch(() => {});
       }
       if (tab === 'logs' && logsAutoRefresh) {
         loadLogs().catch(() => {});
       }
     }, 3000);
     return () => window.clearInterval(id);
-  }, [authenticated, loadLogs, loadProviders, logsAutoRefresh, tab]);
+  }, [authenticated, loadAnalytics, loadLogs, loadProviders, logsAutoRefresh, tab]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -867,7 +908,10 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
   const switchTab = (next: ConsoleTab) => {
     setTab(next);
     setSidebarOpen(false);
-    if (next === 'providers') loadProviders().catch(() => {});
+    if (next === 'providers') {
+      loadProviders().catch(() => {});
+      loadAnalytics().catch(() => {});
+    }
     if (next === 'aliases') loadAliases().catch(() => {});
     if (next === 'keys') loadClientKeys().catch(() => {});
     if (next === 'logs') loadLogs(true).catch(() => {});
@@ -1208,13 +1252,122 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
     [clientKeys]
   );
 
-  const filteredClientKeys = useMemo(() => {
-    if (selectedKeyTagFilter === '__ALL__') return clientKeys;
-    if (selectedKeyTagFilter === '__UNTAGGED__') {
-      return clientKeys.filter((k) => !k.tag);
+  const searchNeedle = globalSearch.trim().toLowerCase();
+
+  const filteredProviders = useMemo(() => {
+    if (!searchNeedle) return providers;
+    return providers.filter((p) => {
+      if (
+        p.name.toLowerCase().includes(searchNeedle) ||
+        p.base_url.toLowerCase().includes(searchNeedle) ||
+        p.protocol.toLowerCase().includes(searchNeedle)
+      ) {
+        return true;
+      }
+      const keys = Array.isArray(p.keys) ? p.keys : [];
+      return keys.some(
+        (k) =>
+          k.label.toLowerCase().includes(searchNeedle) ||
+          k.masked_key.toLowerCase().includes(searchNeedle)
+      );
+    });
+  }, [providers, searchNeedle]);
+
+  const filteredAliases = useMemo(() => {
+    if (!searchNeedle) return aliases;
+    return aliases.filter((a) => {
+      if (
+        a.alias_name.toLowerCase().includes(searchNeedle) ||
+        (a.description || '').toLowerCase().includes(searchNeedle)
+      ) {
+        return true;
+      }
+      const routes = Array.isArray(a.routes) ? a.routes : [];
+      return routes.some(
+        (r) =>
+          (r.provider_name || '').toLowerCase().includes(searchNeedle) ||
+          r.upstream_model.toLowerCase().includes(searchNeedle)
+      );
+    });
+  }, [aliases, searchNeedle]);
+
+  const filteredLogs = useMemo(() => {
+    if (!searchNeedle) return logs;
+    return logs.filter(
+      (l) =>
+        l.requested_alias.toLowerCase().includes(searchNeedle) ||
+        (l.routed_provider || '').toLowerCase().includes(searchNeedle) ||
+        (l.routed_model || '').toLowerCase().includes(searchNeedle) ||
+        (l.client_key_label || '').toLowerCase().includes(searchNeedle) ||
+        String(l.status_code).includes(searchNeedle)
+    );
+  }, [logs, searchNeedle]);
+
+  const effectiveAnalyticsProvider = useMemo(() => {
+    if (
+      selectedAnalyticsProvider &&
+      providers.some((p) => p.name === selectedAnalyticsProvider)
+    ) {
+      return selectedAnalyticsProvider;
     }
-    return clientKeys.filter((k) => k.tag === selectedKeyTagFilter);
-  }, [clientKeys, selectedKeyTagFilter]);
+    const sortedByTraffic = [...providers].sort(
+      (a, b) => (b.usage_stats?.total_requests || 0) - (a.usage_stats?.total_requests || 0)
+    );
+    return sortedByTraffic[0]?.name || '';
+  }, [providers, selectedAnalyticsProvider]);
+
+  const selectedProviderChartData = useMemo(() => {
+    if (!effectiveAnalyticsProvider) return [];
+    const formatBucket = (bucket: string) => {
+      // bucket format: YYYY-MM-DDTHH
+      const parts = bucket.split('T');
+      if (parts.length !== 2) return bucket;
+      const dateParts = parts[0].split('-');
+      const hh = `${parts[1]}:00`;
+      if (dateParts.length === 3) {
+        return `${dateParts[1]}/${dateParts[2]} ${hh}`;
+      }
+      return hh;
+    };
+    return hourlyAnalytics
+      .filter((row) => row.routed_provider === effectiveAnalyticsProvider)
+      .map((row) => ({
+        ...row,
+        hour_label: formatBucket(row.hour_bucket),
+      }));
+  }, [effectiveAnalyticsProvider, hourlyAnalytics]);
+
+  const selectedProviderAnalyticsSummary = useMemo(() => {
+    let requests = 0;
+    let tokens = 0;
+    let errors = 0;
+    for (const row of selectedProviderChartData) {
+      requests += Number(row.requests || 0);
+      tokens += Number(row.tokens || 0);
+      errors += Number(row.errors || 0);
+    }
+    return { requests, tokens, errors, buckets: selectedProviderChartData.length };
+  }, [selectedProviderChartData]);
+
+  const filteredClientKeys = useMemo(() => {
+    return clientKeys.filter((k) => {
+      if (selectedKeyTagFilter === '__UNTAGGED__' && k.tag) return false;
+      if (
+        selectedKeyTagFilter !== '__ALL__' &&
+        selectedKeyTagFilter !== '__UNTAGGED__' &&
+        k.tag !== selectedKeyTagFilter
+      ) {
+        return false;
+      }
+      if (!searchNeedle) return true;
+      return (
+        k.label.toLowerCase().includes(searchNeedle) ||
+        k.key_prefix.toLowerCase().includes(searchNeedle) ||
+        (k.tag || '').toLowerCase().includes(searchNeedle) ||
+        (k.revoked ? 'revoked' : 'active').includes(searchNeedle)
+      );
+    });
+  }, [clientKeys, searchNeedle, selectedKeyTagFilter]);
 
   const setExpiryPreset = (days: number) => {
     const target = new Date(Date.now() + days * 86400 * 1000);
@@ -1562,7 +1715,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <span>Providers &amp; Key Pool</span>
                 </span>
                 <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                  {providers.length}
+                  {searchNeedle ? `${filteredProviders.length}/${providers.length}` : providers.length}
                 </span>
               </button>
 
@@ -1580,7 +1733,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <span>Model Aliases</span>
                 </span>
                 <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                  {aliases.length}
+                  {searchNeedle ? `${filteredAliases.length}/${aliases.length}` : aliases.length}
                 </span>
               </button>
 
@@ -1598,7 +1751,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <span>My Agent API Keys</span>
                 </span>
                 <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                  {clientKeys.length}
+                  {searchNeedle ? `${filteredClientKeys.length}/${clientKeys.length}` : clientKeys.length}
                 </span>
               </button>
 
@@ -1680,8 +1833,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
 
           {/* Main Workspace Area */}
           <div className="flex-1 min-w-0 flex flex-col">
-            {/* Contextual Workspace Bar */}
-            <div className="px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-800/80 bg-[#0f131c]/40 flex items-center justify-between gap-4">
+            {/* Contextual Workspace Bar with Global Search */}
+            <div className="px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-800/80 bg-[#0f131c]/40 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -1708,12 +1861,35 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 flex-1 md:max-w-lg lg:max-w-xl justify-end">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={globalSearch}
+                    onChange={(e) => setGlobalSearch(e.target.value)}
+                    placeholder="Filter providers, aliases, or agent keys... (Ctrl+K)"
+                    aria-label="Global Admin Console search"
+                    className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#090b10] border border-slate-700/80 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition"
+                  />
+                  {globalSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setGlobalSearch('')}
+                      aria-label="Clear global search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
                 {onOpenPlayground && (
                   <button
                     type="button"
                     onClick={onOpenPlayground}
-                    className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 whitespace-nowrap cursor-pointer"
+                    className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 whitespace-nowrap cursor-pointer shrink-0"
                   >
                     <Play className="w-3.5 h-3.5 text-cyan-400" />
                     <span>API Playground</span>
@@ -1721,6 +1897,57 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 )}
               </div>
             </div>
+
+            {/* Active Global Search Match Summary Strip */}
+            {searchNeedle && (
+              <div className="px-4 sm:px-6 lg:px-8 py-2 border-b border-slate-800/60 bg-[#0d111a] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-slate-400">
+                  <span>
+                    Global matches for <code className="text-cyan-300 font-mono">"{globalSearch.trim()}"</code>:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('providers')}
+                    className={`px-2 py-0.5 rounded border transition cursor-pointer ${
+                      tab === 'providers'
+                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                        : 'bg-[#151b27] border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    Providers: <strong className="font-mono">{filteredProviders.length}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('aliases')}
+                    className={`px-2 py-0.5 rounded border transition cursor-pointer ${
+                      tab === 'aliases'
+                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                        : 'bg-[#151b27] border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    Aliases: <strong className="font-mono">{filteredAliases.length}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('keys')}
+                    className={`px-2 py-0.5 rounded border transition cursor-pointer ${
+                      tab === 'keys'
+                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                        : 'bg-[#151b27] border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    Agent Keys: <strong className="font-mono">{filteredClientKeys.length}</strong>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearch('')}
+                  className="text-slate-400 hover:text-white underline cursor-pointer"
+                >
+                  Clear filter
+                </button>
+              </div>
+            )}
 
             <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 space-y-6">
             {/* TAB 1: PROVIDERS & KEY POOL */}
@@ -1735,7 +1962,10 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
-                      onClick={() => loadProviders().catch(() => {})}
+                      onClick={() => {
+                        loadProviders().catch(() => {});
+                        loadAnalytics().catch(() => {});
+                      }}
                       className="px-3 py-2 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 transition flex items-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -1750,6 +1980,200 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     </button>
                   </div>
                 </div>
+
+                {/* Recharts Hourly Volume & Token Consumption Panel */}
+                {providers.length > 0 && (
+                  <div
+                    ref={analyticsPanelRef}
+                    className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-4"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                          <BarChart3 className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-semibold text-white">
+                            Hourly Traffic &amp; Token Analytics
+                          </h3>
+                          <p className="text-[11px] text-slate-400">
+                            Inspect hourly API request volume and token consumption for the selected upstream provider.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="text-[11px] text-slate-400">Provider:</label>
+                        <select
+                          value={effectiveAnalyticsProvider}
+                          onChange={(e) => setSelectedAnalyticsProvider(e.target.value)}
+                          className="px-3 py-1.5 rounded-lg bg-[#090b10] border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-500"
+                        >
+                          {providers.map((prov) => (
+                            <option key={prov.id} value={prov.name}>
+                              {prov.name} ({prov.usage_stats?.total_requests || 0} reqs)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Quick summary metrics for selected provider */}
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-800/80">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Logged Requests ({selectedProviderAnalyticsSummary.buckets}h)
+                        </div>
+                        <div className="font-mono text-base font-semibold text-white mt-0.5">
+                          {selectedProviderAnalyticsSummary.requests.toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-800/80">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                          Tokens Consumed
+                        </div>
+                        <div className="font-mono text-base font-semibold text-cyan-300 mt-0.5">
+                          {selectedProviderAnalyticsSummary.tokens.toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-800/80">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                          HTTP Errors
+                        </div>
+                        <div className="font-mono text-base font-semibold text-rose-300 mt-0.5">
+                          {selectedProviderAnalyticsSummary.errors.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {selectedProviderChartData.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-slate-800 bg-[#090b10]/70 py-10 px-4 text-center text-xs text-slate-400">
+                        No hourly request telemetry recorded for{' '}
+                        <strong className="text-slate-200">{effectiveAnalyticsProvider}</strong> yet.
+                        Send requests through this provider in the API Playground or select another provider above.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        {/* Chart 1: Hourly API Request Volume */}
+                        <div className="rounded-lg bg-[#090b10] border border-slate-800/80 p-3.5">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-xs font-medium text-slate-200">
+                              Hourly API Request Volume
+                            </span>
+                            <span className="text-[10px] font-mono text-cyan-400">
+                              req / hour
+                            </span>
+                          </div>
+                          <div className="h-52 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart
+                                data={selectedProviderChartData}
+                                margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
+                              >
+                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                                <XAxis
+                                  dataKey="hour_label"
+                                  stroke="#64748b"
+                                  fontSize={10}
+                                  tickLine={false}
+                                  axisLine={false}
+                                />
+                                <YAxis
+                                  stroke="#64748b"
+                                  fontSize={10}
+                                  tickLine={false}
+                                  axisLine={false}
+                                  allowDecimals={false}
+                                />
+                                <Tooltip
+                                  contentStyle={{
+                                    backgroundColor: '#0f131c',
+                                    borderColor: '#334155',
+                                    borderRadius: '0.5rem',
+                                    fontSize: '11px',
+                                    color: '#f1f5f9',
+                                  }}
+                                />
+                                <Bar
+                                  dataKey="requests"
+                                  name="Requests"
+                                  fill="#06b6d4"
+                                  radius={[4, 4, 0, 0]}
+                                  maxBarSize={38}
+                                />
+                                <Bar
+                                  dataKey="errors"
+                                  name="Errors"
+                                  fill="#f43f5e"
+                                  radius={[4, 4, 0, 0]}
+                                  maxBarSize={38}
+                                />
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+
+                        {/* Chart 2: Hourly Token Consumption */}
+                        <div className="rounded-lg bg-[#090b10] border border-slate-800/80 p-3.5">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-xs font-medium text-slate-200">
+                              Hourly Token Consumption
+                            </span>
+                            <span className="text-[10px] font-mono text-emerald-400">
+                              tokens / hour
+                            </span>
+                          </div>
+                          <div className="h-52 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <AreaChart
+                                data={selectedProviderChartData}
+                                margin={{ top: 8, right: 8, left: -8, bottom: 0 }}
+                              >
+                                <defs>
+                                  <linearGradient id="tokenAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.45} />
+                                    <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                                  </linearGradient>
+                                </defs>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                                <XAxis
+                                  dataKey="hour_label"
+                                  stroke="#64748b"
+                                  fontSize={10}
+                                  tickLine={false}
+                                  axisLine={false}
+                                />
+                                <YAxis
+                                  stroke="#64748b"
+                                  fontSize={10}
+                                  tickLine={false}
+                                  axisLine={false}
+                                />
+                                <Tooltip
+                                  contentStyle={{
+                                    backgroundColor: '#0f131c',
+                                    borderColor: '#334155',
+                                    borderRadius: '0.5rem',
+                                    fontSize: '11px',
+                                    color: '#f1f5f9',
+                                  }}
+                                />
+                                <Area
+                                  type="monotone"
+                                  dataKey="tokens"
+                                  name="Total Tokens"
+                                  stroke="#10b981"
+                                  strokeWidth={2}
+                                  fill="url(#tokenAreaGrad)"
+                                />
+                              </AreaChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Quick Presets Bar */}
                 <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-4">
@@ -1774,9 +2198,22 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400">
                     No upstream providers configured yet. Click a preset above or <strong>+ Add Provider</strong> to get started.
                   </div>
+                ) : filteredProviders.length === 0 ? (
+                  <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400 space-y-3">
+                    <div>
+                      No providers matched <code className="text-cyan-300 font-mono">"{globalSearch}"</code>.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGlobalSearch('')}
+                      className="px-3 py-1.5 rounded-lg bg-[#151b27] border border-slate-700 text-xs text-cyan-300 hover:text-white cursor-pointer"
+                    >
+                      Clear Search
+                    </button>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                    {providers.map((p) => {
+                    {filteredProviders.map((p) => {
                       const stats = p.usage_stats || {
                         total_requests: 0,
                         total_tokens: 0,
@@ -1784,6 +2221,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         error_rate: 0,
                       };
                       const diag = providerDiagnostics[p.id];
+                      const isSelectedForChart = effectiveAnalyticsProvider === p.name;
                       const errColor =
                         stats.error_rate >= 10
                           ? 'text-rose-400'
@@ -1796,7 +2234,11 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       return (
                         <div
                           key={p.id}
-                          className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 flex flex-col gap-4"
+                          className={`bg-[#0f131c] border rounded-xl p-5 flex flex-col gap-4 transition ${
+                            isSelectedForChart
+                              ? 'border-cyan-500/60 ring-1 ring-cyan-500/20'
+                              : 'border-slate-800'
+                          }`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -1822,6 +2264,25 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                               <div className="text-xs font-mono text-slate-400 truncate mt-1">{p.base_url}</div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAnalyticsProvider(p.name);
+                                  analyticsPanelRef.current?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'nearest',
+                                  });
+                                }}
+                                title="Visualize hourly traffic & token usage"
+                                className={`px-2.5 py-1 rounded border text-xs flex items-center gap-1 transition cursor-pointer ${
+                                  isSelectedForChart
+                                    ? 'bg-cyan-950/70 border-cyan-500/60 text-cyan-300'
+                                    : 'bg-[#151b27] hover:bg-slate-800 border-slate-700 text-slate-300'
+                                }`}
+                              >
+                                <BarChart3 className="w-3 h-3" />
+                                <span>Chart</span>
+                              </button>
                               <button
                                 onClick={() => editProvider(p)}
                                 className="px-2.5 py-1 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-300"
@@ -2054,9 +2515,22 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400">
                     No model aliases configured yet. Create an alias like <code>agent-smart</code> to start routing agent traffic.
                   </div>
+                ) : filteredAliases.length === 0 ? (
+                  <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400 space-y-3">
+                    <div>
+                      No model aliases matched <code className="text-cyan-300 font-mono">"{globalSearch}"</code>.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGlobalSearch('')}
+                      className="px-3 py-1.5 rounded-lg bg-[#151b27] border border-slate-700 text-xs text-cyan-300 hover:text-white cursor-pointer"
+                    >
+                      Clear Search
+                    </button>
+                  </div>
                 ) : (
                   <div className="space-y-4">
-                    {aliases.map((a) => (
+                    {filteredAliases.map((a) => (
                       <div
                         key={a.id}
                         className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-4"
@@ -2485,6 +2959,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                               {clientKeys.length === 0
                                 ? 'No client keys created yet.'
+                                : searchNeedle
+                                ? `No agent keys matched "${globalSearch}".`
                                 : 'No agent keys match the selected tag filter.'}
                             </td>
                           </tr>
@@ -2570,7 +3046,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800">
-                        {logs.map((log) => (
+                        {filteredLogs.map((log) => (
                           <tr key={log.id} className="hover:bg-[#151b27]/40">
                             <td className="px-3 py-2.5 font-mono text-[11px] text-slate-400 whitespace-nowrap">
                               {new Date(log.created_at).toLocaleTimeString()}
@@ -2633,10 +3109,12 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             </td>
                           </tr>
                         ))}
-                        {logs.length === 0 && (
+                        {filteredLogs.length === 0 && (
                           <tr>
                             <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                              No requests logged yet. Send a chat completion or Anthropic message request to your gateway!
+                              {logs.length === 0
+                                ? 'No requests logged yet. Send a chat completion or Anthropic message request to your gateway!'
+                                : `No log entries matched "${globalSearch}".`}
                             </td>
                           </tr>
                         )}

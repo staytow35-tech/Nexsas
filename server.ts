@@ -2816,28 +2816,36 @@ app.get('/admin/api/analytics/hourly', requireAdmin, (req, res) => {
              substr(created_at, 1, 13) as hour_bucket,
              routed_provider,
              COUNT(*) as requests,
+             COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
+             COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
+             COALESCE(SUM(completion_tokens), 0) as completion_tokens,
              COALESCE(SUM(total_tokens), 0) as tokens
            FROM request_logs
            WHERE routed_provider = ?
            GROUP BY hour_bucket
-           ORDER BY hour_bucket ASC
+           ORDER BY hour_bucket DESC
            LIMIT 48`
         )
         .all(providerName)
+        .reverse()
     : db
         .prepare(
           `SELECT 
              substr(created_at, 1, 13) as hour_bucket,
              routed_provider,
              COUNT(*) as requests,
+             COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
+             COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
+             COALESCE(SUM(completion_tokens), 0) as completion_tokens,
              COALESCE(SUM(total_tokens), 0) as tokens
            FROM request_logs
            WHERE routed_provider IS NOT NULL
            GROUP BY hour_bucket, routed_provider
-           ORDER BY hour_bucket ASC
-           LIMIT 100`
+           ORDER BY hour_bucket DESC
+           LIMIT 200`
         )
-        .all();
+        .all()
+        .reverse();
   res.json(rows);
 });
 
