@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Local SQLite Database & Env Secrets
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.local
+
+# Node / Build artifacts
+node_modules/
+dist/
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,8 @@
+{
+  "name": "NexusGate AI API Gateway",
+  "description": "Self-hosted AI API Gateway and intelligent multi-provider router built with FastAPI, supporting OpenAI and Anthropic protocols, multi-key pools, JSON schema sanitization, and context-aware fallback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
