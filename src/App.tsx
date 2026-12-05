@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -6,8 +6,10 @@ import {
   FileCode,
   FolderTree,
   Menu,
+  Moon,
   Rocket,
   ShieldCheck,
+  Sun,
   Terminal,
   X,
 } from 'lucide-react';
@@ -235,13 +237,37 @@ function sanitizePreviewForGemini(input: unknown): unknown {
   return walk(root);
 }
 
+const THEME_STORAGE_KEY = 'nexusgate_theme';
+
 export default function App() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [activeView, setActiveView] = useState<AppView>('home');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [selectedPath, setSelectedPath] = useState<string>('main.py');
   const [copiedKey, setCopiedKey] = useState<string>('');
   const [schemaInput, setSchemaInput] = useState<string>(DEFAULT_SAMPLE_SCHEMA);
   const liveOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.classList.toggle('light', !isDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   const navigateTo = (view: AppView) => {
     setActiveView(view);
@@ -280,15 +306,15 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#090b10] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#090b10] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-150">
       {/* Top Navigation Bar (Strict 3-Zone Contract) */}
-      <header className="border-b border-slate-800/90 bg-[#0f131c]/95 backdrop-blur sticky top-0 z-30">
+      <header className="border-b border-slate-200 dark:border-slate-800/90 bg-white/95 dark:bg-[#0f131c]/95 backdrop-blur sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-8">
           {/* Zone 1: Single-element Brand Wordmark */}
           <button
             type="button"
             onClick={() => navigateTo('home')}
-            className="font-display text-lg font-semibold tracking-tight text-white hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg font-semibold tracking-tight text-slate-900 dark:text-white hover:text-cyan-600 dark:hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             NexusGate
           </button>
@@ -300,8 +326,8 @@ export default function App() {
               onClick={() => navigateTo('home')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'home'
-                  ? 'border-cyan-400 text-white'
-                  : 'border-transparent text-slate-400 hover:text-slate-100 hover:border-slate-700'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
               Home
@@ -311,8 +337,8 @@ export default function App() {
               onClick={() => navigateTo('playground')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'playground'
-                  ? 'border-cyan-400 text-white'
-                  : 'border-transparent text-slate-400 hover:text-slate-100 hover:border-slate-700'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
               Playground
@@ -322,8 +348,8 @@ export default function App() {
               onClick={() => navigateTo('dashboard')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'dashboard'
-                  ? 'border-cyan-400 text-white'
-                  : 'border-transparent text-slate-400 hover:text-slate-100 hover:border-slate-700'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
               Sanitizer Lab
@@ -333,8 +359,8 @@ export default function App() {
               onClick={() => navigateTo('files')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'files'
-                  ? 'border-cyan-400 text-white'
-                  : 'border-transparent text-slate-400 hover:text-slate-100 hover:border-slate-700'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
               Python Source
@@ -344,22 +370,35 @@ export default function App() {
               onClick={() => navigateTo('deploy')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'deploy'
-                  ? 'border-cyan-400 text-white'
-                  : 'border-transparent text-slate-400 hover:text-slate-100 hover:border-slate-700'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
             >
               Deploy Guide
             </button>
           </nav>
 
-          {/* Zone 3: Primary CTA */}
+          {/* Zone 3: Theme Toggle + Primary CTA */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-slate-700" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => navigateTo('console')}
               className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'console'
-                  ? 'bg-cyan-500 text-slate-950 font-semibold'
+                  ? 'bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 font-semibold'
                   : 'bg-cyan-600 hover:bg-cyan-500 text-white'
               }`}
             >
@@ -368,7 +407,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden p-2 rounded-lg bg-[#151b27] border border-slate-700 text-slate-200"
+              className="md:hidden p-2 rounded-lg bg-slate-100 dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -378,7 +417,7 @@ export default function App() {
 
         {/* Mobile Nav Drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-800 bg-[#0f131c] px-4 py-3 flex flex-col gap-1">
+          <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f131c] px-4 py-3 flex flex-col gap-1">
             {(
               [
                 ['home', 'Home'],
@@ -395,8 +434,8 @@ export default function App() {
                 onClick={() => navigateTo(viewKey)}
                 className={`text-left px-3 py-2.5 rounded-lg text-xs font-medium ${
                   activeView === viewKey
-                    ? 'bg-[#151b27] text-cyan-300'
-                    : 'text-slate-300 hover:bg-[#151b27]/60'
+                    ? 'bg-slate-100 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-[#151b27]/60'
                 }`}
               >
                 {label}
@@ -424,16 +463,16 @@ export default function App() {
 
         {/* LIVE GATEWAY ADMIN CONSOLE (WITH SIDEBAR) */}
         {activeView === 'console' && (
-          <LiveConsole onOpenPlayground={() => navigateTo('playground')} />
+          <LiveConsole onOpenPlayground={() => navigateTo('playground')} theme={theme} />
         )}
 
         {/* VIEW 1: PROJECT SOURCE FILES */}
         {activeView === 'files' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* File Tree */}
-            <aside className="lg:col-span-4 xl:col-span-3 bg-[#0f131c] border border-slate-800 rounded-xl p-3 space-y-1.5 h-fit">
-              <div className="px-2 py-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <FolderTree className="w-3.5 h-3.5 text-cyan-400" />
+            <aside className="lg:col-span-4 xl:col-span-3 bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-1.5 h-fit">
+              <div className="px-2 py-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <FolderTree className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                 Workspace Files
               </div>
               {PROJECT_FILES.map((file) => {
@@ -444,12 +483,16 @@ export default function App() {
                     onClick={() => setSelectedPath(file.path)}
                     className={`w-full text-left px-3 py-2 rounded-lg border transition flex flex-col gap-0.5 ${
                       active
-                        ? 'bg-[#151b27] border-cyan-500/40 text-white'
-                        : 'bg-transparent border-transparent hover:bg-[#151b27]/60 text-slate-300'
+                        ? 'bg-slate-100 dark:bg-[#151b27] border-cyan-500/40 text-slate-900 dark:text-white'
+                        : 'bg-transparent border-transparent hover:bg-slate-100/70 dark:hover:bg-[#151b27]/60 text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     <div className="flex items-center gap-2 font-mono text-xs">
-                      <FileCode className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-cyan-400' : 'text-slate-500'}`} />
+                      <FileCode
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          active ? 'text-cyan-600 dark:text-cyan-400' : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      />
                       <span className="truncate">{file.label}</span>
                     </div>
                     <span className="text-[11px] text-slate-500 pl-5 line-clamp-1">{file.role}</span>
@@ -459,11 +502,13 @@ export default function App() {
             </aside>
 
             {/* Code Viewer */}
-            <section className="lg:col-span-8 xl:col-span-9 bg-[#0f131c] border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-              <div className="px-4 py-3 border-b border-slate-800 bg-[#151b27]/70 flex flex-wrap items-center justify-between gap-3">
+            <section className="lg:col-span-8 xl:col-span-9 bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#151b27]/70 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-mono text-sm font-semibold text-cyan-300">{selectedFile.path}</div>
-                  <div className="text-xs text-slate-400">{selectedFile.role}</div>
+                  <div className="font-mono text-sm font-semibold text-cyan-700 dark:text-cyan-300">
+                    {selectedFile.path}
+                  </div>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">{selectedFile.role}</div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono text-slate-500">
@@ -471,11 +516,11 @@ export default function App() {
                   </span>
                   <button
                     onClick={() => copyToClipboard(selectedFile.content, selectedFile.path)}
-                    className="px-3 py-1.5 rounded-lg bg-[#090b10] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5 transition"
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 dark:bg-[#090b10] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition"
                   >
                     {copiedKey === selectedFile.path ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         Copied
                       </>
                     ) : (
@@ -494,7 +539,7 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <pre className="p-4 text-xs font-mono text-slate-200 overflow-auto max-h-[72vh] leading-relaxed bg-[#090b10]">
+              <pre className="p-4 text-xs font-mono text-slate-800 dark:text-slate-200 overflow-auto max-h-[72vh] leading-relaxed bg-slate-50 dark:bg-[#090b10]">
                 <code>{selectedFile.content}</code>
               </pre>
             </section>
@@ -504,33 +549,39 @@ export default function App() {
         {/* VIEW 2: ADMIN UI PREVIEW & SCHEMA SANITIZER LAB */}
         {activeView === 'dashboard' && (
           <div className="space-y-6">
-            <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-4">
+            <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                     Live Tool-Calling JSON Schema Sanitizer Tester
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Test how <code className="text-cyan-300">schema_sanitizer.py</code> resolves <code>$defs</code>/<code>$ref</code>, collapses <code>anyOf</code> nullables, and strips unsupported keywords for Gemini.
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Test how <code className="text-cyan-700 dark:text-cyan-300">schema_sanitizer.py</code> resolves <code>$defs</code>/<code>$ref</code>, collapses <code>anyOf</code> nullables, and strips unsupported keywords for Gemini.
                   </p>
                 </div>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div>
-                  <div className="text-xs font-medium text-slate-300 mb-1.5">Input Tool JSON Schema (Pydantic / Zod / MCP)</div>
+                  <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    Input Tool JSON Schema (Pydantic / Zod / MCP)
+                  </div>
                   <textarea
                     value={schemaInput}
                     onChange={(e) => setSchemaInput(e.target.value)}
                     rows={14}
-                    className="w-full p-3 rounded-lg bg-[#090b10] border border-slate-700 font-mono text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                    className="w-full p-3 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 font-mono text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-cyan-500"
                   />
                 </div>
                 <div>
-                  <div className="text-xs font-medium text-emerald-300 mb-1.5">Sanitized Output (Gemini Native Compatible)</div>
+                  <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300 mb-1.5">
+                    Sanitized Output (Gemini Native Compatible)
+                  </div>
                   <pre
-                    className={`p-3 rounded-lg border font-mono text-xs overflow-auto h-[290px] bg-[#090b10] ${
-                      sanitizedPreview.ok ? 'border-emerald-700/50 text-emerald-200' : 'border-rose-700 text-rose-300'
+                    className={`p-3 rounded-lg border font-mono text-xs overflow-auto h-[290px] bg-slate-50 dark:bg-[#090b10] ${
+                      sanitizedPreview.ok
+                        ? 'border-emerald-300 dark:border-emerald-700/50 text-emerald-800 dark:text-emerald-200'
+                        : 'border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300'
                     }`}
                   >
                     {sanitizedPreview.output}
@@ -544,9 +595,11 @@ export default function App() {
         {/* VIEW 3: DEPLOYMENT & AGENT SETUP */}
         {activeView === 'deploy' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-3">
-              <div className="text-sm font-semibold text-white">1. Claude Code Setup (Live Endpoint)</div>
-              <pre className="p-3.5 rounded-lg bg-[#090b10] border border-slate-800 text-xs font-mono text-emerald-300 overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                1. Claude Code Setup (Live Endpoint)
+              </div>
+              <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-xs font-mono text-emerald-700 dark:text-emerald-300 overflow-x-auto">
 {`export ANTHROPIC_BASE_URL="${liveOrigin}"
 export ANTHROPIC_AUTH_TOKEN="sk-agent-YOUR_KEY"
 export ANTHROPIC_MODEL="agent-smart"
@@ -554,9 +607,11 @@ claude`}
               </pre>
             </div>
 
-            <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-3">
-              <div className="text-sm font-semibold text-white">2. OpenClaw / Cline / Roo Code / Cursor (Live Endpoint)</div>
-              <pre className="p-3.5 rounded-lg bg-[#090b10] border border-slate-800 text-xs font-mono text-cyan-300 overflow-x-auto">
+            <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                2. OpenClaw / Cline / Roo Code / Cursor (Live Endpoint)
+              </div>
+              <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-xs font-mono text-cyan-700 dark:text-cyan-300 overflow-x-auto">
 {`Provider : OpenAI Compatible
 Base URL : ${liveOrigin}/v1
 API Key  : sk-agent-YOUR_KEY
@@ -564,12 +619,12 @@ Model ID : agent-smart`}
               </pre>
             </div>
 
-            <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Terminal className="w-4 h-4 text-cyan-400" />
+            <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                <Terminal className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                 3. Standalone Python FastAPI (Local PC)
               </div>
-              <pre className="p-3.5 rounded-lg bg-[#090b10] border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
+              <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 overflow-x-auto">
 {`python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
@@ -577,12 +632,12 @@ uvicorn main:app --host 0.0.0.0 --port 8080 --reload`}
               </pre>
             </div>
 
-            <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Rocket className="w-4 h-4 text-cyan-400" />
+            <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                <Rocket className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
                 4. Google Cloud Run Deploy (Python Container)
               </div>
-              <pre className="p-3.5 rounded-lg bg-[#090b10] border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
+              <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 overflow-x-auto">
 {`gcloud run deploy nexusgate \\
   --source . \\
   --region us-central1 \\

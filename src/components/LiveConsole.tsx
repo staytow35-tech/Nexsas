@@ -136,11 +136,44 @@ interface RequestLogItem {
   created_at: string;
 }
 
+type WebhookEventType = 'key_cooldown' | 'error_spike' | 'unauthorized_access';
+
+const WEBHOOK_EVENT_OPTIONS: Array<{
+  key: WebhookEventType;
+  label: string;
+  description: string;
+  badgeClass: string;
+}> = [
+  {
+    key: 'key_cooldown',
+    label: 'Key Cooldowns',
+    description: 'Fires when an upstream provider key enters cooldown (429 / 401 / 402 / 403).',
+    badgeClass:
+      'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/35',
+  },
+  {
+    key: 'error_spike',
+    label: 'Error Spikes',
+    description: 'Fires when a provider error rate exceeds 15% across recent traffic.',
+    badgeClass:
+      'bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-500/35',
+  },
+  {
+    key: 'unauthorized_access',
+    label: 'Unauthorized Access',
+    description: 'Fires on missing, invalid, revoked, or expired keys and failed admin logins.',
+    badgeClass:
+      'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/35',
+  },
+];
+
 interface WebhookItem {
   id: number;
   url: string;
   secret_masked: string;
+  events: WebhookEventType[];
   enabled: boolean;
+  last_event?: string | null;
   last_triggered_at: string | null;
   total_triggers: number;
   created_at: string;
@@ -172,44 +205,51 @@ const TAG_COLOR_OPTIONS: TagStyleOption[] = [
   {
     key: 'emerald',
     label: 'Emerald',
-    badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-    dot: 'bg-emerald-400',
+    badge:
+      'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-500/35',
+    dot: 'bg-emerald-500 dark:bg-emerald-400',
   },
   {
     key: 'amber',
     label: 'Amber',
-    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
-    dot: 'bg-amber-400',
+    badge:
+      'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/35',
+    dot: 'bg-amber-500 dark:bg-amber-400',
   },
   {
     key: 'cyan',
     label: 'Cyan',
-    badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
-    dot: 'bg-cyan-400',
+    badge:
+      'bg-cyan-50 dark:bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border-cyan-300 dark:border-cyan-500/35',
+    dot: 'bg-cyan-500 dark:bg-cyan-400',
   },
   {
     key: 'indigo',
     label: 'Indigo',
-    badge: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35',
-    dot: 'bg-indigo-400',
+    badge:
+      'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-300 dark:border-indigo-500/35',
+    dot: 'bg-indigo-500 dark:bg-indigo-400',
   },
   {
     key: 'violet',
     label: 'Violet',
-    badge: 'bg-violet-500/15 text-violet-300 border-violet-500/35',
-    dot: 'bg-violet-400',
+    badge:
+      'bg-violet-50 dark:bg-violet-500/15 text-violet-800 dark:text-violet-300 border-violet-300 dark:border-violet-500/35',
+    dot: 'bg-violet-500 dark:bg-violet-400',
   },
   {
     key: 'rose',
     label: 'Rose',
-    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
-    dot: 'bg-rose-400',
+    badge:
+      'bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-500/35',
+    dot: 'bg-rose-500 dark:bg-rose-400',
   },
   {
     key: 'slate',
     label: 'Slate',
-    badge: 'bg-slate-700/50 text-slate-300 border-slate-600/70',
-    dot: 'bg-slate-400',
+    badge:
+      'bg-slate-100 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600/70',
+    dot: 'bg-slate-500 dark:bg-slate-400',
   },
 ];
 
@@ -371,13 +411,18 @@ function getTagStyle(colorKey: string | undefined): TagStyleOption {
 
 function getExpiryInfo(expiryDate: string | null, nowMs: number) {
   if (!expiryDate) {
-    return { label: 'Never', badgeClass: 'bg-slate-800 text-slate-400 border-slate-700' };
+    return {
+      label: 'Never',
+      badgeClass:
+        'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700',
+    };
   }
   const diffSec = Math.floor((Date.parse(expiryDate) - nowMs) / 1000);
   if (Number.isNaN(diffSec) || diffSec <= 0) {
     return {
       label: 'Expired',
-      badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+      badgeClass:
+        'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-500/30',
     };
   }
   const days = Math.floor(diffSec / 86400);
@@ -386,27 +431,32 @@ function getExpiryInfo(expiryDate: string | null, nowMs: number) {
   if (days >= 7) {
     return {
       label: `${days}d left`,
-      badgeClass: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30',
+      badgeClass:
+        'bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-300 dark:border-cyan-500/30',
     };
   }
   if (days >= 1) {
     return {
       label: `${days}d ${hours}h left`,
-      badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+      badgeClass:
+        'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-500/30',
     };
   }
   const label = hours >= 1 ? `${hours}h ${mins}m left` : `${mins}m left`;
   return {
     label,
-    badgeClass: 'bg-rose-500/15 text-amber-300 border-rose-500/40',
+    badgeClass:
+      'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-amber-300 border-rose-300 dark:border-rose-500/40',
   };
 }
 
 interface LiveConsoleProps {
   onOpenPlayground?: () => void;
+  theme?: 'dark' | 'light';
 }
 
-export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {}) {
+export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveConsoleProps = {}) {
+  const isLight = theme === 'light';
   const [tab, setTab] = useState<ConsoleTab>('providers');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [health, setHealth] = useState<HealthStatus>({ status: 'ok', engine: 'sqlite' });
@@ -431,15 +481,20 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
   const [logs, setLogs] = useState<RequestLogItem[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
   const [webhookModalOpen, setWebhookModalOpen] = useState<boolean>(false);
+  const [webhookTestEvent, setWebhookTestEvent] = useState<
+    'test_webhook_ping' | WebhookEventType
+  >('test_webhook_ping');
   const [webhookForm, setWebhookForm] = useState<{
     id: number | null;
     url: string;
     secret: string;
+    events: WebhookEventType[];
     enabled: boolean;
   }>({
     id: null,
     url: '',
     secret: '',
+    events: ['key_cooldown', 'error_spike', 'unauthorized_access'],
     enabled: true,
   });
   const [logsAutoRefresh, setLogsAutoRefresh] = useState<boolean>(true);
@@ -699,15 +754,34 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
     [api]
   );
 
+  const toggleWebhookEventSelection = (ev: WebhookEventType) => {
+    setWebhookForm((prev) => {
+      const exists = prev.events.includes(ev);
+      if (exists && prev.events.length === 1) {
+        notify('Select at least one alert event', 'error');
+        return prev;
+      }
+      return {
+        ...prev,
+        events: exists ? prev.events.filter((item) => item !== ev) : [...prev.events, ev],
+      };
+    });
+  };
+
   const saveWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      if (webhookForm.events.length === 0) {
+        notify('Select at least one alert event', 'error');
+        return;
+      }
       if (webhookForm.id) {
         await api(`/admin/api/webhooks/${webhookForm.id}`, {
           method: 'PATCH',
           body: JSON.stringify({
             url: webhookForm.url,
             secret: webhookForm.secret,
+            events: webhookForm.events,
             enabled: webhookForm.enabled,
           }),
         });
@@ -718,6 +792,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
           body: JSON.stringify({
             url: webhookForm.url,
             secret: webhookForm.secret,
+            events: webhookForm.events,
             enabled: webhookForm.enabled,
           }),
         });
@@ -727,6 +802,19 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       loadWebhooks();
     } catch (err) {
       notify((err as Error).message || 'Failed to save webhook', 'error');
+    }
+  };
+
+  const toggleWebhookEnabled = async (wh: WebhookItem) => {
+    try {
+      await api(`/admin/api/webhooks/${wh.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: !wh.enabled }),
+      });
+      notify(wh.enabled ? 'Webhook paused' : 'Webhook enabled');
+      loadWebhooks();
+    } catch (err) {
+      notify((err as Error).message || 'Failed to toggle webhook', 'error');
     }
   };
 
@@ -741,14 +829,21 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
     }
   };
 
-  const testWebhook = async (id: number) => {
+  const testWebhook = async (id: number, eventOverride?: 'test_webhook_ping' | WebhookEventType) => {
+    const evt = eventOverride || webhookTestEvent;
     try {
-      const res = await api<{ ok: boolean; status: number; latency_ms: number; error?: string }>(
-        `/admin/api/webhooks/${id}/test`,
-        { method: 'POST' }
-      );
+      const res = await api<{
+        ok: boolean;
+        status: number;
+        latency_ms: number;
+        error?: string;
+        event?: string;
+      }>(`/admin/api/webhooks/${id}/test`, {
+        method: 'POST',
+        body: JSON.stringify({ event: evt }),
+      });
       if (res.ok) {
-        notify(`Webhook test successful (HTTP ${res.status}, ${res.latency_ms}ms)`);
+        notify(`Webhook ${res.event || evt} sent (HTTP ${res.status}, ${res.latency_ms}ms)`);
       } else {
         notify(`Webhook test failed (HTTP ${res.status}): ${res.error || 'Server error'}`, 'error');
       }
@@ -1303,6 +1398,17 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
     );
   }, [logs, searchNeedle]);
 
+  const filteredWebhooks = useMemo(() => {
+    if (!searchNeedle) return webhooks;
+    return webhooks.filter(
+      (wh) =>
+        wh.url.toLowerCase().includes(searchNeedle) ||
+        (wh.last_event || '').toLowerCase().includes(searchNeedle) ||
+        (Array.isArray(wh.events) &&
+          wh.events.some((ev) => ev.toLowerCase().includes(searchNeedle)))
+    );
+  }, [webhooks, searchNeedle]);
+
   const effectiveAnalyticsProvider = useMemo(() => {
     if (
       selectedAnalyticsProvider &&
@@ -1552,19 +1658,19 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-[#090b10] text-slate-100">
+    <div className="flex-1 flex flex-col bg-slate-50 dark:bg-[#090b10] text-slate-900 dark:text-slate-100">
       {/* Toast Notification */}
       {toast.show && (
         <div
           className={`fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-lg border shadow-2xl text-sm flex items-center gap-3 ${
             toast.type === 'error'
-              ? 'bg-rose-950/95 border-rose-700 text-rose-100'
-              : 'bg-emerald-950/95 border-emerald-700 text-emerald-100'
+              ? 'bg-rose-50 dark:bg-rose-950/95 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100'
+              : 'bg-emerald-50 dark:bg-emerald-950/95 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100'
           }`}
         >
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
-              toast.type === 'error' ? 'bg-rose-400' : 'bg-emerald-400'
+              toast.type === 'error' ? 'bg-rose-500 dark:bg-rose-400' : 'bg-emerald-500 dark:bg-emerald-400'
             }`}
           />
           <span>{toast.message}</span>
@@ -1574,25 +1680,25 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Auth Gate */}
       {!authenticated ? (
         <div className="flex-1 flex items-center justify-center p-6 min-h-[calc(100vh-5rem)]">
-          <div className="w-full max-w-md bg-[#0f131c] border border-slate-800 rounded-xl p-7 shadow-2xl">
+          <div className="w-full max-w-md bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-7 shadow-xl dark:shadow-2xl">
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400 font-mono font-bold text-lg">
+              <div className="w-10 h-10 rounded-lg bg-cyan-500/10 dark:bg-cyan-500/15 border border-cyan-500/30 dark:border-cyan-500/40 flex items-center justify-center text-cyan-600 dark:text-cyan-400 font-mono font-bold text-lg">
                 NG
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-white">NexusGate Admin</h2>
-                <p className="text-xs text-slate-400">Self-Hosted AI API Gateway &amp; Smart Router</p>
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">NexusGate Admin</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Self-Hosted AI API Gateway &amp; Smart Router</p>
               </div>
             </div>
 
             {!authConfigured ? (
               <form onSubmit={handleClaimSubmit} className="space-y-4">
-                <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200 leading-relaxed">
+                <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/50 text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
                   <strong>First-Run Setup:</strong> <code>ADMIN_PASSWORD</code> is not set in
                   environment variables. Claim an initial admin password below (min 6 characters).
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                     Create Admin Password
                   </label>
                   <div className="relative">
@@ -1604,19 +1710,19 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       minLength={6}
                       autoComplete="new-password"
                       placeholder="Enter a strong admin password"
-                      className="w-full px-3.5 py-2.5 pr-16 rounded-lg bg-[#090b10] border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500"
+                      className="w-full px-3.5 py-2.5 pr-16 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 hover:text-slate-200 px-1.5 py-0.5 flex items-center gap-1"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-1.5 py-0.5 flex items-center gap-1"
                     >
                       {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       {showPassword ? 'Hide' : 'Show'}
                     </button>
                   </div>
                 </div>
-                {authError && <p className="text-xs text-rose-400">{authError}</p>}
+                {authError && <p className="text-xs text-rose-600 dark:text-rose-400">{authError}</p>}
                 <button
                   type="submit"
                   disabled={authLoading}
@@ -1628,7 +1734,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
             ) : (
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                     Admin Password
                   </label>
                   <div className="relative">
@@ -1639,19 +1745,19 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       required
                       autoComplete="current-password"
                       placeholder="Enter ADMIN_PASSWORD"
-                      className="w-full px-3.5 py-2.5 pr-16 rounded-lg bg-[#090b10] border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500"
+                      className="w-full px-3.5 py-2.5 pr-16 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 hover:text-slate-200 px-1.5 py-0.5 flex items-center gap-1"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-1.5 py-0.5 flex items-center gap-1"
                     >
                       {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       {showPassword ? 'Hide' : 'Show'}
                     </button>
                   </div>
                 </div>
-                {authError && <p className="text-xs text-rose-400">{authError}</p>}
+                {authError && <p className="text-xs text-rose-600 dark:text-rose-400">{authError}</p>}
                 <button
                   type="submit"
                   disabled={authLoading}
@@ -1669,28 +1775,28 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
           {/* Mobile Sidebar Backdrop */}
           {sidebarOpen && (
             <div
-              className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+              className="fixed inset-0 z-30 bg-slate-900/40 dark:bg-black/60 lg:hidden"
               onClick={() => setSidebarOpen(false)}
             />
           )}
 
           {/* Left Sidebar Navigation */}
           <aside
-            className={`fixed lg:static inset-y-0 left-0 z-40 w-64 shrink-0 bg-[#0f131c] border-r border-slate-800 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
+            className={`fixed lg:static inset-y-0 left-0 z-40 w-64 shrink-0 bg-white dark:bg-[#0f131c] border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform duration-200 lg:translate-x-0 ${
               sidebarOpen ? 'translate-x-0' : '-translate-x-full'
             }`}
           >
-            <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between">
               <div>
-                <div className="font-display text-sm font-semibold text-white">Gateway Admin</div>
-                <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5">
+                <div className="font-display text-sm font-semibold text-slate-900 dark:text-white">Gateway Admin</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
                   <span>Engine: {health.engine === 'postgresql' ? 'PostgreSQL' : 'SQLite'}</span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
-                className="lg:hidden text-slate-400 hover:text-white p-1"
+                className="lg:hidden text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-1"
                 aria-label="Close sidebar"
               >
                 <X className="w-4 h-4" />
@@ -1706,15 +1812,15 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 onClick={() => switchTab('providers')}
                 className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                   tab === 'providers'
-                    ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                    : 'text-slate-300 hover:bg-[#151b27]/60 hover:text-white border border-transparent'
+                    ? 'bg-cyan-50 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-slate-700'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5 whitespace-nowrap">
                   <Server className="w-4 h-4 shrink-0" />
                   <span>Providers &amp; Key Pool</span>
                 </span>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {searchNeedle ? `${filteredProviders.length}/${providers.length}` : providers.length}
                 </span>
               </button>
@@ -1724,15 +1830,15 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 onClick={() => switchTab('aliases')}
                 className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                   tab === 'aliases'
-                    ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                    : 'text-slate-300 hover:bg-[#151b27]/60 hover:text-white border border-transparent'
+                    ? 'bg-cyan-50 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-slate-700'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5 whitespace-nowrap">
                   <Shield className="w-4 h-4 shrink-0" />
                   <span>Model Aliases</span>
                 </span>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {searchNeedle ? `${filteredAliases.length}/${aliases.length}` : aliases.length}
                 </span>
               </button>
@@ -1742,40 +1848,40 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 onClick={() => switchTab('keys')}
                 className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                   tab === 'keys'
-                    ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                    : 'text-slate-300 hover:bg-[#151b27]/60 hover:text-white border border-transparent'
+                    ? 'bg-cyan-50 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-slate-700'
+                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                 }`}
               >
                 <span className="flex items-center gap-2.5 whitespace-nowrap">
                   <KeyRound className="w-4 h-4 shrink-0" />
                   <span>My Agent API Keys</span>
                 </span>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {searchNeedle ? `${filteredClientKeys.length}/${clientKeys.length}` : clientKeys.length}
                 </span>
               </button>
 
-              <div className="pt-3 mt-3 border-t border-slate-800/80">
+              <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800/80">
                 <div className="px-3 py-1.5 text-[11px] font-medium text-slate-500">
-                  Observability &amp; Testing
+                  Observability &amp; Alerts
                 </div>
                 <button
                   type="button"
                   onClick={() => switchTab('logs')}
                   className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                     tab === 'logs'
-                      ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                      : 'text-slate-300 hover:bg-[#151b27]/60 hover:text-white border border-transparent'
+                      ? 'bg-cyan-50 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-slate-700'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 whitespace-nowrap">
                     <Activity className="w-4 h-4 shrink-0" />
                     <span>Live Request Logs</span>
                   </span>
-                  <span className="flex items-center gap-1.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                  <span className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     {logsAutoRefresh && (
                       <span
-                        className="w-1.5 h-1.5 rounded-full bg-emerald-400"
+                        className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"
                         title="Live 3s polling enabled"
                       />
                     )}
@@ -1788,16 +1894,16 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   onClick={() => switchTab('webhooks')}
                   className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                     tab === 'webhooks'
-                      ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                      : 'text-slate-300 hover:bg-[#151b27]/60 hover:text-white border border-transparent'
+                      ? 'bg-cyan-50 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-slate-700'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 whitespace-nowrap">
                     <Bell className="w-4 h-4 shrink-0" />
-                    <span>Webhook Alerts</span>
+                    <span>Webhooks</span>
                   </span>
-                  <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                    {webhooks.length}
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {searchNeedle ? `${filteredWebhooks.length}/${webhooks.length}` : webhooks.length}
                   </span>
                 </button>
 
@@ -1808,10 +1914,10 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       setSidebarOpen(false);
                       onOpenPlayground();
                     }}
-                    className="w-full mt-1 px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 text-slate-300 hover:bg-[#151b27]/60 hover:text-cyan-300 border border-transparent transition cursor-pointer"
+                    className="w-full mt-1 px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-cyan-600 dark:hover:text-cyan-300 border border-transparent transition cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5 whitespace-nowrap">
-                      <Play className="w-4 h-4 shrink-0 text-cyan-400" />
+                      <Play className="w-4 h-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
                       <span>Open API Playground</span>
                     </span>
                   </button>
@@ -1819,11 +1925,11 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               </div>
             </nav>
 
-            <div className="p-3 border-t border-slate-800/80">
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800/80">
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-rose-300 bg-[#090b10] hover:bg-rose-950/30 border border-slate-800 hover:border-rose-800/70 transition flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 bg-slate-100 dark:bg-[#090b10] hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-slate-200 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-800/70 transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>Lock Console</span>
@@ -1834,20 +1940,20 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
           {/* Main Workspace Area */}
           <div className="flex-1 min-w-0 flex flex-col">
             {/* Contextual Workspace Bar with Global Search */}
-            <div className="px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-800/80 bg-[#0f131c]/40 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="px-4 sm:px-6 lg:px-8 py-3 border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-[#0f131c]/40 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(true)}
-                  className="lg:hidden p-1.5 rounded-lg bg-[#151b27] border border-slate-700 text-slate-200 hover:text-white"
+                  className="lg:hidden p-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white"
                   aria-label="Open sidebar navigation"
                 >
                   <Menu className="w-4 h-4" />
                 </button>
-                <div className="text-xs text-slate-400 truncate flex items-center gap-2">
+                <div className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-2">
                   <span>Admin Console</span>
                   <span aria-hidden="true">/</span>
-                  <span className="text-slate-100 font-medium">
+                  <span className="text-slate-900 dark:text-slate-100 font-medium">
                     {tab === 'providers'
                       ? 'Providers & Key Pool'
                       : tab === 'aliases'
@@ -1856,7 +1962,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       ? 'My Agent API Keys'
                       : tab === 'logs'
                       ? 'Live Request Logs'
-                      : 'Webhook Alerts'}
+                      : 'Webhooks'}
                   </span>
                 </div>
               </div>
@@ -1869,16 +1975,16 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     type="text"
                     value={globalSearch}
                     onChange={(e) => setGlobalSearch(e.target.value)}
-                    placeholder="Filter providers, aliases, or agent keys... (Ctrl+K)"
+                    placeholder="Filter providers, aliases, keys, webhooks... (Ctrl+K)"
                     aria-label="Global Admin Console search"
-                    className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-[#090b10] border border-slate-700/80 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition"
+                    className="w-full pl-8 pr-8 py-1.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700/80 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition"
                   />
                   {globalSearch && (
                     <button
                       type="button"
                       onClick={() => setGlobalSearch('')}
                       aria-label="Clear global search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900 dark:hover:text-white p-0.5 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1889,9 +1995,9 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <button
                     type="button"
                     onClick={onOpenPlayground}
-                    className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 whitespace-nowrap cursor-pointer shrink-0"
+                    className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer shrink-0"
                   >
-                    <Play className="w-3.5 h-3.5 text-cyan-400" />
+                    <Play className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                     <span>API Playground</span>
                   </button>
                 )}
@@ -1900,18 +2006,18 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
 
             {/* Active Global Search Match Summary Strip */}
             {searchNeedle && (
-              <div className="px-4 sm:px-6 lg:px-8 py-2 border-b border-slate-800/60 bg-[#0d111a] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <div className="flex flex-wrap items-center gap-2 text-slate-400">
+              <div className="px-4 sm:px-6 lg:px-8 py-2 border-b border-slate-200 dark:border-slate-800/60 bg-slate-100/80 dark:bg-[#0d111a] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-400">
                   <span>
-                    Global matches for <code className="text-cyan-300 font-mono">"{globalSearch.trim()}"</code>:
+                    Global matches for <code className="text-cyan-700 dark:text-cyan-300 font-mono">"{globalSearch.trim()}"</code>:
                   </span>
                   <button
                     type="button"
                     onClick={() => switchTab('providers')}
                     className={`px-2 py-0.5 rounded border transition cursor-pointer ${
                       tab === 'providers'
-                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                        : 'bg-[#151b27] border-slate-700 text-slate-300 hover:border-slate-500'
+                        ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-300 dark:border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                        : 'bg-white dark:bg-[#151b27] border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
                     }`}
                   >
                     Providers: <strong className="font-mono">{filteredProviders.length}</strong>
@@ -1921,8 +2027,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     onClick={() => switchTab('aliases')}
                     className={`px-2 py-0.5 rounded border transition cursor-pointer ${
                       tab === 'aliases'
-                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                        : 'bg-[#151b27] border-slate-700 text-slate-300 hover:border-slate-500'
+                        ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-300 dark:border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                        : 'bg-white dark:bg-[#151b27] border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
                     }`}
                   >
                     Aliases: <strong className="font-mono">{filteredAliases.length}</strong>
@@ -1932,17 +2038,28 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     onClick={() => switchTab('keys')}
                     className={`px-2 py-0.5 rounded border transition cursor-pointer ${
                       tab === 'keys'
-                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                        : 'bg-[#151b27] border-slate-700 text-slate-300 hover:border-slate-500'
+                        ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-300 dark:border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                        : 'bg-white dark:bg-[#151b27] border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
                     }`}
                   >
                     Agent Keys: <strong className="font-mono">{filteredClientKeys.length}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('webhooks')}
+                    className={`px-2 py-0.5 rounded border transition cursor-pointer ${
+                      tab === 'webhooks'
+                        ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-300 dark:border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                        : 'bg-white dark:bg-[#151b27] border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
+                    }`}
+                  >
+                    Webhooks: <strong className="font-mono">{filteredWebhooks.length}</strong>
                   </button>
                 </div>
                 <button
                   type="button"
                   onClick={() => setGlobalSearch('')}
-                  className="text-slate-400 hover:text-white underline cursor-pointer"
+                  className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white underline cursor-pointer"
                 >
                   Clear filter
                 </button>
@@ -1955,8 +2072,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               <section className="space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-white">Upstream Providers &amp; Key Pools</h2>
-                    <p className="text-xs text-slate-400">
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Upstream Providers &amp; Key Pools</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Register any OpenAI-compatible, Gemini Native, or Anthropic Native endpoint with automatic 429 key rotation.
                     </p>
                   </div>
@@ -1966,7 +2083,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         loadProviders().catch(() => {});
                         loadAnalytics().catch(() => {});
                       }}
-                      className="px-3 py-2 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 transition flex items-center gap-1.5"
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Refresh Stats
@@ -1985,29 +2102,29 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 {providers.length > 0 && (
                   <div
                     ref={analyticsPanelRef}
-                    className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-4"
+                    className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 shadow-sm dark:shadow-none"
                   >
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shrink-0">
                           <BarChart3 className="w-4 h-4" />
                         </div>
                         <div>
-                          <h3 className="text-sm font-semibold text-white">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                             Hourly Traffic &amp; Token Analytics
                           </h3>
-                          <p className="text-[11px] text-slate-400">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             Inspect hourly API request volume and token consumption for the selected upstream provider.
                           </p>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="text-[11px] text-slate-400">Provider:</label>
+                        <label className="text-[11px] text-slate-500 dark:text-slate-400">Provider:</label>
                         <select
                           value={effectiveAnalyticsProvider}
                           onChange={(e) => setSelectedAnalyticsProvider(e.target.value)}
-                          className="px-3 py-1.5 rounded-lg bg-[#090b10] border border-slate-700 text-xs text-white focus:outline-none focus:border-cyan-500"
+                          className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                         >
                           {providers.map((prov) => (
                             <option key={prov.id} value={prov.name}>
@@ -2020,47 +2137,47 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
 
                     {/* Quick summary metrics for selected provider */}
                     <div className="grid grid-cols-3 gap-3">
-                      <div className="px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-800/80">
-                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                      <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           Logged Requests ({selectedProviderAnalyticsSummary.buckets}h)
                         </div>
-                        <div className="font-mono text-base font-semibold text-white mt-0.5">
+                        <div className="font-mono text-base font-semibold text-slate-900 dark:text-white mt-0.5">
                           {selectedProviderAnalyticsSummary.requests.toLocaleString()}
                         </div>
                       </div>
-                      <div className="px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-800/80">
-                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                      <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           Tokens Consumed
                         </div>
-                        <div className="font-mono text-base font-semibold text-cyan-300 mt-0.5">
+                        <div className="font-mono text-base font-semibold text-cyan-600 dark:text-cyan-300 mt-0.5">
                           {selectedProviderAnalyticsSummary.tokens.toLocaleString()}
                         </div>
                       </div>
-                      <div className="px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-800/80">
-                        <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                      <div className="px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80">
+                        <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                           HTTP Errors
                         </div>
-                        <div className="font-mono text-base font-semibold text-rose-300 mt-0.5">
+                        <div className="font-mono text-base font-semibold text-rose-600 dark:text-rose-300 mt-0.5">
                           {selectedProviderAnalyticsSummary.errors.toLocaleString()}
                         </div>
                       </div>
                     </div>
 
                     {selectedProviderChartData.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-slate-800 bg-[#090b10]/70 py-10 px-4 text-center text-xs text-slate-400">
+                      <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-[#090b10]/70 py-10 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
                         No hourly request telemetry recorded for{' '}
-                        <strong className="text-slate-200">{effectiveAnalyticsProvider}</strong> yet.
+                        <strong className="text-slate-900 dark:text-slate-200">{effectiveAnalyticsProvider}</strong> yet.
                         Send requests through this provider in the API Playground or select another provider above.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         {/* Chart 1: Hourly API Request Volume */}
-                        <div className="rounded-lg bg-[#090b10] border border-slate-800/80 p-3.5">
+                        <div className="rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80 p-3.5">
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-medium text-slate-200">
+                            <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
                               Hourly API Request Volume
                             </span>
-                            <span className="text-[10px] font-mono text-cyan-400">
+                            <span className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400">
                               req / hour
                             </span>
                           </div>
@@ -2070,16 +2187,20 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                 data={selectedProviderChartData}
                                 margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
                               >
-                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                                <CartesianGrid
+                                  strokeDasharray="3 3"
+                                  stroke={isLight ? '#e2e8f0' : '#1e293b'}
+                                  vertical={false}
+                                />
                                 <XAxis
                                   dataKey="hour_label"
-                                  stroke="#64748b"
+                                  stroke={isLight ? '#475569' : '#64748b'}
                                   fontSize={10}
                                   tickLine={false}
                                   axisLine={false}
                                 />
                                 <YAxis
-                                  stroke="#64748b"
+                                  stroke={isLight ? '#475569' : '#64748b'}
                                   fontSize={10}
                                   tickLine={false}
                                   axisLine={false}
@@ -2087,11 +2208,11 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                 />
                                 <Tooltip
                                   contentStyle={{
-                                    backgroundColor: '#0f131c',
-                                    borderColor: '#334155',
+                                    backgroundColor: isLight ? '#ffffff' : '#0f131c',
+                                    borderColor: isLight ? '#cbd5e1' : '#334155',
                                     borderRadius: '0.5rem',
                                     fontSize: '11px',
-                                    color: '#f1f5f9',
+                                    color: isLight ? '#0f172a' : '#f1f5f9',
                                   }}
                                 />
                                 <Bar
@@ -2114,12 +2235,12 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         </div>
 
                         {/* Chart 2: Hourly Token Consumption */}
-                        <div className="rounded-lg bg-[#090b10] border border-slate-800/80 p-3.5">
+                        <div className="rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80 p-3.5">
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-medium text-slate-200">
+                            <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
                               Hourly Token Consumption
                             </span>
-                            <span className="text-[10px] font-mono text-emerald-400">
+                            <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
                               tokens / hour
                             </span>
                           </div>
@@ -2135,27 +2256,31 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                     <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
                                   </linearGradient>
                                 </defs>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                                <CartesianGrid
+                                  strokeDasharray="3 3"
+                                  stroke={isLight ? '#e2e8f0' : '#1e293b'}
+                                  vertical={false}
+                                />
                                 <XAxis
                                   dataKey="hour_label"
-                                  stroke="#64748b"
+                                  stroke={isLight ? '#475569' : '#64748b'}
                                   fontSize={10}
                                   tickLine={false}
                                   axisLine={false}
                                 />
                                 <YAxis
-                                  stroke="#64748b"
+                                  stroke={isLight ? '#475569' : '#64748b'}
                                   fontSize={10}
                                   tickLine={false}
                                   axisLine={false}
                                 />
                                 <Tooltip
                                   contentStyle={{
-                                    backgroundColor: '#0f131c',
-                                    borderColor: '#334155',
+                                    backgroundColor: isLight ? '#ffffff' : '#0f131c',
+                                    borderColor: isLight ? '#cbd5e1' : '#334155',
                                     borderRadius: '0.5rem',
                                     fontSize: '11px',
-                                    color: '#f1f5f9',
+                                    color: isLight ? '#0f172a' : '#f1f5f9',
                                   }}
                                 />
                                 <Area
@@ -2176,8 +2301,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 )}
 
                 {/* Quick Presets Bar */}
-                <div className="bg-[#0f131c] border border-slate-800 rounded-xl p-4">
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-2.5">
+                <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-sm dark:shadow-none">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2.5">
                     Quick-Fill Provider Presets
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -2185,28 +2310,28 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       <button
                         key={preset.name}
                         onClick={() => openProviderModal(preset)}
-                        className="px-2.5 py-1.5 rounded-md bg-[#151b27] hover:bg-slate-800 border border-slate-700/80 text-xs text-slate-200 transition flex items-center gap-1.5"
+                        className="px-2.5 py-1.5 rounded-md bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700/80 text-xs text-slate-800 dark:text-slate-200 transition flex items-center gap-1.5"
                       >
                         <span>{preset.name}</span>
-                        <span className="text-[10px] font-mono text-cyan-400">{preset.protocol}</span>
+                        <span className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400">{preset.protocol}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 {providers.length === 0 ? (
-                  <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400">
+                  <div className="bg-white dark:bg-[#0f131c] border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
                     No upstream providers configured yet. Click a preset above or <strong>+ Add Provider</strong> to get started.
                   </div>
                 ) : filteredProviders.length === 0 ? (
-                  <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400 space-y-3">
+                  <div className="bg-white dark:bg-[#0f131c] border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500 dark:text-slate-400 space-y-3">
                     <div>
-                      No providers matched <code className="text-cyan-300 font-mono">"{globalSearch}"</code>.
+                      No providers matched <code className="text-cyan-700 dark:text-cyan-300 font-mono">"{globalSearch}"</code>.
                     </div>
                     <button
                       type="button"
                       onClick={() => setGlobalSearch('')}
-                      className="px-3 py-1.5 rounded-lg bg-[#151b27] border border-slate-700 text-xs text-cyan-300 hover:text-white cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-xs text-cyan-700 dark:text-cyan-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       Clear Search
                     </button>
@@ -2224,44 +2349,44 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       const isSelectedForChart = effectiveAnalyticsProvider === p.name;
                       const errColor =
                         stats.error_rate >= 10
-                          ? 'text-rose-400'
+                          ? 'text-rose-600 dark:text-rose-400'
                           : stats.error_rate > 0
-                          ? 'text-amber-300'
+                          ? 'text-amber-600 dark:text-amber-300'
                           : stats.total_requests > 0
-                          ? 'text-emerald-300'
-                          : 'text-slate-400';
+                          ? 'text-emerald-600 dark:text-emerald-300'
+                          : 'text-slate-500 dark:text-slate-400';
 
                       return (
                         <div
                           key={p.id}
-                          className={`bg-[#0f131c] border rounded-xl p-5 flex flex-col gap-4 transition ${
+                          className={`bg-white dark:bg-[#0f131c] border rounded-xl p-5 flex flex-col gap-4 transition shadow-sm dark:shadow-none ${
                             isSelectedForChart
                               ? 'border-cyan-500/60 ring-1 ring-cyan-500/20'
-                              : 'border-slate-800'
+                              : 'border-slate-200 dark:border-slate-800'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <h3 className="font-semibold text-white truncate">{p.name}</h3>
+                                <h3 className="font-semibold text-slate-900 dark:text-white truncate">{p.name}</h3>
                                 <span
                                   className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded border ${
                                     p.protocol === 'gemini'
-                                      ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                      ? 'bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30'
                                       : p.protocol === 'anthropic'
-                                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                                      : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                                      ? 'bg-amber-500/10 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                      : 'bg-cyan-500/10 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30'
                                   }`}
                                 >
                                   {p.protocol}
                                 </span>
                                 {!p.enabled && (
-                                  <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                                     Disabled
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs font-mono text-slate-400 truncate mt-1">{p.base_url}</div>
+                              <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate mt-1">{p.base_url}</div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
@@ -2276,8 +2401,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                 title="Visualize hourly traffic & token usage"
                                 className={`px-2.5 py-1 rounded border text-xs flex items-center gap-1 transition cursor-pointer ${
                                   isSelectedForChart
-                                    ? 'bg-cyan-950/70 border-cyan-500/60 text-cyan-300'
-                                    : 'bg-[#151b27] hover:bg-slate-800 border-slate-700 text-slate-300'
+                                    ? 'bg-cyan-50 dark:bg-cyan-950/70 border-cyan-400 dark:border-cyan-500/60 text-cyan-700 dark:text-cyan-300'
+                                    : 'bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
                                 }`}
                               >
                                 <BarChart3 className="w-3 h-3" />
@@ -2285,13 +2410,13 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                               </button>
                               <button
                                 onClick={() => editProvider(p)}
-                                className="px-2.5 py-1 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-300"
+                                className="px-2.5 py-1 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300"
                               >
                                 Edit
                               </button>
                               <button
                                 onClick={() => deleteProvider(p.id)}
-                                className="px-2.5 py-1 rounded bg-[#151b27] hover:bg-rose-950 border border-slate-700 hover:border-rose-700 text-xs text-rose-300"
+                                className="px-2.5 py-1 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-rose-50 dark:hover:bg-rose-950 border border-slate-300 dark:border-slate-700 hover:border-rose-400 dark:hover:border-rose-700 text-xs text-rose-600 dark:text-rose-300"
                               >
                                 Delete
                               </button>
@@ -2300,27 +2425,27 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
 
                           {/* Real-Time Usage Statistics */}
                           <div className="grid grid-cols-3 gap-2.5">
-                            <div className="px-3 py-2 rounded-lg bg-[#090b10] border border-slate-800/80">
-                              <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                            <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80">
+                              <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                 Total Requests
                               </div>
-                              <div className="font-mono text-sm font-semibold text-white mt-0.5">
+                              <div className="font-mono text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
                                 {stats.total_requests.toLocaleString()}
                               </div>
                             </div>
-                            <div className="px-3 py-2 rounded-lg bg-[#090b10] border border-slate-800/80">
-                              <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                            <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80">
+                              <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                 Total Tokens
                               </div>
-                              <div className="font-mono text-sm font-semibold text-cyan-300 mt-0.5">
+                              <div className="font-mono text-sm font-semibold text-cyan-600 dark:text-cyan-300 mt-0.5">
                                 {stats.total_tokens.toLocaleString()}
                               </div>
                             </div>
                             <div
-                              className="px-3 py-2 rounded-lg bg-[#090b10] border border-slate-800/80"
+                              className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80"
                               title={`${stats.error_count} failed requests out of ${stats.total_requests}`}
                             >
-                              <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                              <div className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                 Error Rate
                               </div>
                               <div className="font-mono text-sm font-semibold mt-0.5 flex items-baseline gap-1.5">
@@ -2335,26 +2460,26 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                           </div>
 
                           {/* Controls */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 px-3 rounded-lg bg-[#090b10] border border-slate-800/80">
-                            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80">
+                            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={p.sanitize_tool_schema}
                                 onChange={() => toggleSanitizeSchema(p)}
-                                className="rounded bg-slate-900 border-slate-600 text-cyan-500 focus:ring-0"
+                                className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-500 focus:ring-0"
                               />
                               <span>Sanitize Tool Schema</span>
                             </label>
                             <div className="flex items-center gap-2">
                               <button
                                 onClick={() => testProvider(p)}
-                                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition"
+                                className="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs text-slate-800 dark:text-slate-200 transition"
                               >
                                 Test Connection
                               </button>
                               <button
                                 onClick={() => fetchModels(p)}
-                                className="px-2.5 py-1 rounded bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-700/50 text-xs text-cyan-300 transition"
+                                className="px-2.5 py-1 rounded bg-cyan-50 dark:bg-cyan-950/70 hover:bg-cyan-100 dark:hover:bg-cyan-900/70 border border-cyan-300 dark:border-cyan-700/50 text-xs text-cyan-700 dark:text-cyan-300 transition"
                               >
                                 Fetch Models
                               </button>
@@ -2363,9 +2488,9 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
 
                           {/* Test / Discovered Models */}
                           {diag && (
-                            <div className="text-xs rounded-lg p-3 bg-[#090b10] border border-slate-800 space-y-2">
+                            <div className="text-xs rounded-lg p-3 bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 space-y-2">
                               <div className="flex items-center justify-between">
-                                <span className={diag.ok ? 'text-emerald-400' : 'text-rose-400'}>
+                                <span className={diag.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                                   {diag.message}
                                 </span>
                                 <button
@@ -2376,7 +2501,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                       return copy;
                                     })
                                   }
-                                  className="text-slate-500 hover:text-slate-300"
+                                  className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
@@ -2389,7 +2514,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                       type="button"
                                       title="Click to copy model ID"
                                       onClick={() => copyText(mid)}
-                                      className="px-2 py-0.5 rounded bg-[#151b27] border border-slate-700 font-mono text-[11px] text-slate-300 hover:border-cyan-500"
+                                      className="px-2 py-0.5 rounded bg-white dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 font-mono text-[11px] text-slate-700 dark:text-slate-300 hover:border-cyan-500"
                                     >
                                       {mid}
                                     </button>
@@ -2405,12 +2530,12 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             return (
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between">
-                                  <span className="text-xs font-medium text-slate-300">
+                                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                                     API Key Pool ({providerKeys.length})
                                   </span>
                                   <button
                                     onClick={() => openAddKeyModal(p)}
-                                    className="text-xs text-cyan-400 hover:text-cyan-300"
+                                    className="text-xs text-cyan-600 dark:text-cyan-400 hover:text-cyan-500 dark:hover:text-cyan-300"
                                   >
                                     + Add Key
                                   </button>
@@ -2424,18 +2549,18 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                     {providerKeys.map((k) => (
                                   <div
                                     key={k.id}
-                                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#090b10] border border-slate-800/80 text-xs"
+                                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800/80 text-xs"
                                   >
                                     <div className="min-w-0">
                                       <div className="flex items-center gap-2">
-                                        <span className="font-medium text-slate-200 truncate">{k.label}</span>
-                                        <span className="font-mono text-slate-400">{k.masked_key}</span>
+                                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">{k.label}</span>
+                                        <span className="font-mono text-slate-500 dark:text-slate-400">{k.masked_key}</span>
                                       </div>
                                       <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-3">
                                         <span>Req: {k.total_requests}</span>
                                         <span>Err: {k.total_errors}</span>
                                         {k.cooldown_seconds_remaining > 0 && (
-                                          <span className="text-amber-400">
+                                          <span className="text-amber-600 dark:text-amber-400">
                                             Cooldown: {k.cooldown_seconds_remaining}s
                                           </span>
                                         )}
@@ -2445,7 +2570,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                       {k.cooldown_seconds_remaining > 0 && (
                                         <button
                                           onClick={() => resetKeyCooldown(k.id)}
-                                          className="px-2 py-0.5 rounded bg-amber-950 border border-amber-700 text-amber-300 text-[11px]"
+                                          className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950 border border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 text-[11px]"
                                         >
                                           Reset
                                         </button>
@@ -2454,15 +2579,15 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                         onClick={() => toggleKeyEnabled(k)}
                                         className={`px-2 py-0.5 rounded border text-[11px] ${
                                           k.enabled
-                                            ? 'border-emerald-700/60 text-emerald-300 bg-emerald-950/40'
-                                            : 'border-slate-700 text-slate-400'
+                                            ? 'border-emerald-300 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40'
+                                            : 'border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                                         }`}
                                       >
                                         {k.enabled ? 'Active' : 'Paused'}
                                       </button>
                                       <button
                                         onClick={() => deleteProviderKey(k.id)}
-                                        className="text-rose-400 hover:text-rose-300 px-1"
+                                        className="text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 px-1"
                                         title="Remove key"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -2488,15 +2613,15 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               <section className="space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-white">Model Aliases &amp; Smart Routing</h2>
-                    <p className="text-xs text-slate-400">
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Model Aliases &amp; Smart Routing</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Map unified aliases (e.g. <code>agent-smart</code>, <code>auto-free</code>) to priority-ordered upstream models with real-time provider health checks and automatic failover.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => loadAliases().catch(() => {})}
-                      className="px-3 py-2 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 transition flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Refresh Health
@@ -2512,18 +2637,18 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 </div>
 
                 {aliases.length === 0 ? (
-                  <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400">
+                  <div className="bg-white dark:bg-[#0f131c] border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
                     No model aliases configured yet. Create an alias like <code>agent-smart</code> to start routing agent traffic.
                   </div>
                 ) : filteredAliases.length === 0 ? (
-                  <div className="bg-[#0f131c] border border-dashed border-slate-800 rounded-xl p-10 text-center text-sm text-slate-400 space-y-3">
+                  <div className="bg-white dark:bg-[#0f131c] border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500 dark:text-slate-400 space-y-3">
                     <div>
-                      No model aliases matched <code className="text-cyan-300 font-mono">"{globalSearch}"</code>.
+                      No model aliases matched <code className="text-cyan-700 dark:text-cyan-300 font-mono">"{globalSearch}"</code>.
                     </div>
                     <button
                       type="button"
                       onClick={() => setGlobalSearch('')}
-                      className="px-3 py-1.5 rounded-lg bg-[#151b27] border border-slate-700 text-xs text-cyan-300 hover:text-white cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-xs text-cyan-700 dark:text-cyan-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       Clear Search
                     </button>
@@ -2533,34 +2658,34 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     {filteredAliases.map((a) => (
                       <div
                         key={a.id}
-                        className="bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-4"
+                        className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 shadow-sm dark:shadow-none"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div>
                             <div className="flex items-center gap-2.5 flex-wrap">
-                              <span className="font-mono text-base font-semibold text-cyan-300">
+                              <span className="font-mono text-base font-semibold text-cyan-700 dark:text-cyan-300">
                                 {a.alias_name}
                               </span>
                               <span
                                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border ${
                                   a.overall_health === 'critical'
-                                    ? 'bg-rose-950/60 text-rose-300 border-rose-800/60'
+                                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800/60'
                                     : a.overall_health === 'degraded'
-                                    ? 'bg-amber-950/60 text-amber-300 border-amber-800/60'
+                                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800/60'
                                     : a.overall_health === 'idle'
-                                    ? 'bg-slate-800 text-slate-400 border-slate-700'
-                                    : 'bg-emerald-950/40 text-emerald-300 border-emerald-800/40'
+                                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
+                                    : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/40'
                                 }`}
                               >
                                 <span
                                   className={`w-1.5 h-1.5 rounded-full ${
                                     a.overall_health === 'critical'
-                                      ? 'bg-rose-400 animate-pulse'
+                                      ? 'bg-rose-500 dark:bg-rose-400 animate-pulse'
                                       : a.overall_health === 'degraded'
-                                      ? 'bg-amber-400'
+                                      ? 'bg-amber-500 dark:bg-amber-400'
                                       : a.overall_health === 'idle'
                                       ? 'bg-slate-400'
-                                      : 'bg-emerald-400'
+                                      : 'bg-emerald-500 dark:bg-emerald-400'
                                   }`}
                                 />
                                 <span>
@@ -2573,7 +2698,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                     : 'All Routes Healthy'}
                                 </span>
                               </span>
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-[#151b27] border border-slate-700 text-slate-300">
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300">
                                 Threshold:{' '}
                                 <span className="font-mono">
                                   {a.max_context_tokens.toLocaleString()}
@@ -2581,28 +2706,28 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                 tok
                               </span>
                               {a.safe_context_trimming && (
-                                <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                                <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
                                   Safe Trimming ON
                                 </span>
                               )}
                               {a.supports_function_calling && (
-                                <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300">
+                                <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-500/10 dark:bg-indigo-500/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-300">
                                   Tools Supported
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-slate-400 mt-1">{a.description || 'No description'}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{a.description || 'No description'}</p>
                           </div>
                           <div className="flex items-center gap-2">
                             <button
                               onClick={() => editAlias(a)}
-                              className="px-3 py-1.5 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 cursor-pointer"
+                              className="px-3 py-1.5 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 cursor-pointer"
                             >
                               Edit Chain
                             </button>
                             <button
                               onClick={() => deleteAlias(a.id)}
-                              className="px-3 py-1.5 rounded bg-[#151b27] hover:bg-rose-950 border border-slate-700 hover:border-rose-700 text-xs text-rose-300 cursor-pointer"
+                              className="px-3 py-1.5 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-rose-50 dark:hover:bg-rose-950 border border-slate-300 dark:border-slate-700 hover:border-rose-400 dark:hover:border-rose-700 text-xs text-rose-600 dark:text-rose-300 cursor-pointer"
                             >
                               Delete
                             </button>
@@ -2620,18 +2745,18 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             return (
                               <div
                                 key={r.id || idx}
-                                className="p-3 rounded-lg bg-[#090b10] border border-slate-800 flex items-center justify-between gap-2"
+                                className="p-3 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2">
-                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">
                                       P{r.priority ?? idx + 1}
                                     </span>
-                                    <span className="text-xs font-medium text-white truncate">
+                                    <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
                                       {r.provider_name || 'Unknown'}
                                     </span>
                                   </div>
-                                  <div className="text-xs font-mono text-slate-400 truncate mt-1">
+                                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate mt-1">
                                     {r.upstream_model}
                                   </div>
                                   <div className="text-[10px] text-slate-500 mt-0.5">
@@ -2650,23 +2775,23 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                     <span
                                       className={`w-2 h-2 rounded-full ${
                                         isDisabled
-                                          ? 'bg-slate-600'
+                                          ? 'bg-slate-400 dark:bg-slate-600'
                                           : isCritical
                                           ? 'bg-rose-500 ring-2 ring-rose-500/30 animate-pulse'
                                           : isDegraded
                                           ? 'bg-amber-400 ring-2 ring-amber-400/30'
-                                          : 'bg-emerald-400 ring-2 ring-emerald-500/30'
+                                          : 'bg-emerald-500 dark:bg-emerald-400 ring-2 ring-emerald-500/30'
                                       }`}
                                     />
                                     <span
                                       className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
                                         isDisabled
-                                          ? 'bg-slate-800 text-slate-500'
+                                          ? 'bg-slate-200 dark:bg-slate-800 text-slate-500'
                                           : isCritical
-                                          ? 'bg-rose-950 text-rose-300 border border-rose-800/60'
+                                          ? 'bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800/60'
                                           : isDegraded
-                                          ? 'bg-amber-950 text-amber-300 border border-amber-800/60'
-                                          : 'bg-emerald-950 text-emerald-300 border border-emerald-800/40'
+                                          ? 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800/60'
+                                          : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/40'
                                       }`}
                                     >
                                       {isDisabled
@@ -2696,13 +2821,13 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               <section className="space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-white">My Agent API Keys</h2>
-                    <p className="text-xs text-slate-400">
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">My Agent API Keys</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Generate scoped <code>sk-agent-...</code> keys for Claude Code, OpenClaw, Cline, Roo Code, and Cursor.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <label className="px-3 py-2 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 transition flex items-center gap-1.5 cursor-pointer">
+                    <label className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 cursor-pointer">
                       <Download className="w-3.5 h-3.5 rotate-180" />
                       <span>Import JSON</span>
                       <input
@@ -2741,25 +2866,25 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
 
                 {/* Raw Key Reveal */}
                 {createdRawKey && (
-                  <div className="bg-emerald-950/40 border border-emerald-600/60 rounded-xl p-5 space-y-3">
+                  <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-600/60 rounded-xl p-5 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-emerald-300">
+                      <span className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
                         New Agent API Key Generated (Copy Now — Shown Once)
                       </span>
                       <button
                         onClick={() => setCreatedRawKey('')}
-                        className="text-xs text-slate-400 hover:text-white"
+                        className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                       >
                         Dismiss
                       </button>
                     </div>
                     <div className="flex items-center gap-2">
-                      <code className="flex-1 px-3 py-2 rounded bg-[#090b10] border border-emerald-700/50 text-xs font-mono text-emerald-200 break-all">
+                      <code className="flex-1 px-3 py-2 rounded bg-white dark:bg-[#090b10] border border-emerald-300 dark:border-emerald-700/50 text-xs font-mono text-emerald-800 dark:text-emerald-200 break-all">
                         {createdRawKey}
                       </code>
                       <button
                         onClick={() => copyText(createdRawKey, 'raw_key')}
-                        className="px-3 py-2 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-medium text-white shrink-0 flex items-center gap-1.5"
+                        className="px-3 py-2 rounded bg-emerald-600 dark:bg-emerald-700 hover:bg-emerald-500 dark:hover:bg-emerald-600 text-xs font-medium text-white shrink-0 flex items-center gap-1.5"
                       >
                         {copiedId === 'raw_key' ? (
                           <Check className="w-3.5 h-3.5" />
@@ -2770,15 +2895,15 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       </button>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] font-mono">
-                      <div className="p-3 rounded bg-[#090b10] border border-slate-800 text-slate-300">
-                        <div className="text-slate-400 mb-1 font-sans font-semibold">
+                      <div className="p-3 rounded bg-white dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                        <div className="text-slate-500 dark:text-slate-400 mb-1 font-sans font-semibold">
                           Claude Code (Anthropic Endpoint)
                         </div>
                         <div>export ANTHROPIC_BASE_URL={liveOrigin}</div>
                         <div>export ANTHROPIC_AUTH_TOKEN={createdRawKey}</div>
                       </div>
-                      <div className="p-3 rounded bg-[#090b10] border border-slate-800 text-slate-300">
-                        <div className="text-slate-400 mb-1 font-sans font-semibold">
+                      <div className="p-3 rounded bg-white dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                        <div className="text-slate-500 dark:text-slate-400 mb-1 font-sans font-semibold">
                           OpenClaw / Cline / Cursor (OpenAI Endpoint)
                         </div>
                         <div>Base URL: {liveOrigin}/v1</div>
@@ -2789,9 +2914,9 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 )}
 
                 {/* Tag Filter Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0f131c] border border-slate-800 rounded-xl px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 shadow-sm dark:shadow-none">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-[11px] uppercase tracking-wider text-slate-400 mr-1">
+                    <span className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
                       Filter by Tag:
                     </span>
                     <button
@@ -2799,12 +2924,12 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       onClick={() => setSelectedKeyTagFilter('__ALL__')}
                       className={`px-2.5 py-1 rounded-md border text-xs transition flex items-center gap-1.5 ${
                         selectedKeyTagFilter === '__ALL__'
-                          ? 'bg-[#151b27] text-white border-cyan-500/60'
-                          : 'bg-[#090b10] text-slate-400 border-slate-800 hover:text-slate-200'
+                          ? 'bg-slate-900 dark:bg-[#151b27] text-white border-cyan-500/60'
+                          : 'bg-slate-50 dark:bg-[#090b10] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
                       <span>All</span>
-                      <span className="font-mono text-[10px] text-slate-400">
+                      <span className="font-mono text-[10px] opacity-80">
                         ({clientKeys.length})
                       </span>
                     </button>
@@ -2819,7 +2944,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             setSelectedKeyTagFilter(active ? '__ALL__' : item.tag)
                           }
                           className={`px-2.5 py-1 rounded-md border text-xs transition flex items-center gap-1.5 ${style.badge} ${
-                            active ? 'ring-1 ring-white/30' : 'opacity-75 hover:opacity-100'
+                            active ? 'ring-1 ring-cyan-500/40 dark:ring-white/30' : 'opacity-80 hover:opacity-100'
                           }`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
@@ -2838,8 +2963,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         }
                         className={`px-2.5 py-1 rounded-md border text-xs transition flex items-center gap-1.5 ${
                           selectedKeyTagFilter === '__UNTAGGED__'
-                            ? 'bg-[#151b27] text-slate-200 border-slate-500'
-                            : 'bg-[#090b10] text-slate-400 border-slate-800 hover:text-slate-200'
+                            ? 'bg-slate-900 dark:bg-[#151b27] text-white dark:text-slate-200 border-slate-500'
+                            : 'bg-slate-50 dark:bg-[#090b10] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                       >
                         <span>Untagged</span>
@@ -2848,16 +2973,16 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     )}
                   </div>
                   {selectedKeyTagFilter !== '__ALL__' && (
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
                       Showing {filteredClientKeys.length} of {clientKeys.length} keys
                     </span>
                   )}
                 </div>
 
-                <div className="bg-[#0f131c] border border-slate-800 rounded-xl overflow-hidden">
+                <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm dark:shadow-none">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-[#151b27] text-slate-400 uppercase text-[11px]">
+                      <thead className="bg-slate-100 dark:bg-[#151b27] text-slate-600 dark:text-slate-400 uppercase text-[11px]">
                         <tr>
                           <th className="px-4 py-3">Label</th>
                           <th className="px-4 py-3">Tag</th>
@@ -2870,20 +2995,20 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                           <th className="px-4 py-3 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {filteredClientKeys.map((k) => {
                           const tagStyle = getTagStyle(k.tag_color);
                           const expInfo = getExpiryInfo(k.expiry_date, nowMs);
                           return (
-                            <tr key={k.id} className="hover:bg-[#151b27]/40">
-                              <td className="px-4 py-3 font-medium text-white">{k.label}</td>
+                            <tr key={k.id} className="hover:bg-slate-50 dark:hover:bg-[#151b27]/40">
+                              <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{k.label}</td>
                               <td className="px-4 py-3 whitespace-nowrap">
                                 {k.tag ? (
                                   <button
                                     type="button"
                                     onClick={() => openKeyTagModal(k)}
                                     title="Click to edit tag or color"
-                                    className={`px-2 py-0.5 rounded text-[11px] font-medium border inline-flex items-center gap-1.5 hover:brightness-110 transition ${tagStyle.badge}`}
+                                    className={`px-2 py-0.5 rounded text-[11px] font-medium border inline-flex items-center gap-1.5 hover:brightness-105 transition ${tagStyle.badge}`}
                                   >
                                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tagStyle.dot}`} />
                                     <span>{k.tag}</span>
@@ -2892,20 +3017,20 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                   <button
                                     type="button"
                                     onClick={() => openKeyTagModal(k)}
-                                    className="px-2 py-0.5 rounded text-[11px] border border-dashed border-slate-700 text-slate-500 hover:text-slate-300 hover:border-slate-500 transition"
+                                    className="px-2 py-0.5 rounded text-[11px] border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500 transition"
                                   >
                                     + Tag
                                   </button>
                                 )}
                               </td>
-                              <td className="px-4 py-3 font-mono text-slate-400">{k.key_prefix}</td>
-                              <td className="px-4 py-3 font-mono text-slate-300">
+                              <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">{k.key_prefix}</td>
+                              <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
                                 {k.rpm_limit ? `${k.rpm_limit}/min` : 'Unlimited'}
                               </td>
-                              <td className="px-4 py-3 font-mono text-slate-200">
+                              <td className="px-4 py-3 font-mono text-slate-800 dark:text-slate-200">
                                 {k.total_requests.toLocaleString()}
                               </td>
-                              <td className="px-4 py-3 font-mono text-slate-200">
+                              <td className="px-4 py-3 font-mono text-slate-800 dark:text-slate-200">
                                 {k.total_tokens.toLocaleString()}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap">
@@ -2924,8 +3049,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                 <span
                                   className={`px-2 py-0.5 rounded text-[11px] ${
                                     k.revoked
-                                      ? 'bg-rose-500/15 text-rose-300'
-                                      : 'bg-emerald-500/15 text-emerald-300'
+                                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                                   }`}
                                 >
                                   {k.revoked ? 'Revoked' : 'Active'}
@@ -2934,19 +3059,19 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                               <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                                 <button
                                   onClick={() => openKeyTagModal(k)}
-                                  className="text-cyan-300 hover:text-cyan-200"
+                                  className="text-cyan-600 dark:text-cyan-300 hover:text-cyan-700 dark:hover:text-cyan-200"
                                 >
                                   Tag
                                 </button>
                                 <button
                                   onClick={() => toggleClientKeyRevoke(k)}
-                                  className="text-amber-300 hover:text-amber-200"
+                                  className="text-amber-600 dark:text-amber-300 hover:text-amber-700 dark:hover:text-amber-200"
                                 >
                                   {k.revoked ? 'Restore' : 'Revoke'}
                                 </button>
                                 <button
                                   onClick={() => deleteClientKey(k.id)}
-                                  className="text-rose-400 hover:text-rose-300"
+                                  className="text-rose-600 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300"
                                 >
                                   Delete
                                 </button>
@@ -2977,18 +3102,18 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               <section className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-semibold text-white">Live Request Logs</h2>
-                    <p className="text-xs text-slate-400">
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Live Request Logs</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Real-time telemetry of agent completions, routed upstreams, token counts, latency, and automatic fallbacks.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <label className="flex items-center gap-2 text-xs text-slate-300 bg-[#0f131c] border border-slate-800 px-3 py-1.5 rounded-lg cursor-pointer">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0f131c] border border-slate-300 dark:border-slate-800 px-3 py-1.5 rounded-lg cursor-pointer">
                       <input
                         type="checkbox"
                         checked={logsAutoRefresh}
                         onChange={(e) => setLogsAutoRefresh(e.target.checked)}
-                        className="rounded bg-slate-900 border-slate-600 text-cyan-500 focus:ring-0"
+                        className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-500 focus:ring-0"
                       />
                       <span>Auto-refresh (3s)</span>
                     </label>
@@ -2996,44 +3121,44 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       onClick={toggleLogsAutoScroll}
                       className={`px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition ${
                         logsAutoScroll
-                          ? 'bg-[#151b27] hover:bg-slate-800 border-slate-700 text-slate-200'
-                          : 'bg-amber-950/60 hover:bg-amber-900/60 border-amber-700/60 text-amber-200'
+                          ? 'bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                          : 'bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900/60 border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-200'
                       }`}
                     >
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          logsAutoScroll ? 'bg-cyan-400' : 'bg-amber-400'
+                          logsAutoScroll ? 'bg-cyan-500 dark:bg-cyan-400' : 'bg-amber-500 dark:bg-amber-400'
                         }`}
                       />
                       <span>{logsAutoScroll ? 'Pause auto-scroll' : 'Resume auto-scroll'}</span>
                     </button>
                     <button
                       onClick={() => loadLogs().catch(() => {})}
-                      className="px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200"
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200"
                     >
                       Refresh
                     </button>
                     <button
                       onClick={exportLogsCsv}
                       disabled={logs.length === 0}
-                      className="px-3 py-1.5 rounded-lg bg-cyan-950/70 hover:bg-cyan-900/70 border border-cyan-700/50 text-xs text-cyan-300 disabled:opacity-40 transition flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-lg bg-cyan-50 dark:bg-cyan-950/70 hover:bg-cyan-100 dark:hover:bg-cyan-900/70 border border-cyan-300 dark:border-cyan-700/50 text-xs text-cyan-700 dark:text-cyan-300 disabled:opacity-40 transition flex items-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Export Logs
                     </button>
                     <button
                       onClick={clearLogs}
-                      className="px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-rose-950 border border-slate-700 text-xs text-rose-300"
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#151b27] hover:bg-rose-50 dark:hover:bg-rose-950 border border-slate-300 dark:border-slate-700 text-xs text-rose-600 dark:text-rose-300"
                     >
                       Clear
                     </button>
                   </div>
                 </div>
 
-                <div className="bg-[#0f131c] border border-slate-800 rounded-xl overflow-hidden">
+                <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm dark:shadow-none">
                   <div ref={logsContainerRef} className="overflow-x-auto overflow-y-auto max-h-[65vh]">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-[#151b27] text-slate-400 uppercase text-[11px] sticky top-0 z-10">
+                      <thead className="bg-slate-100 dark:bg-[#151b27] text-slate-600 dark:text-slate-400 uppercase text-[11px] sticky top-0 z-10">
                         <tr>
                           <th className="px-3 py-3">Time</th>
                           <th className="px-3 py-3">Endpoint</th>
@@ -3045,25 +3170,25 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                           <th className="px-3 py-3">Status &amp; Fallback</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {filteredLogs.map((log) => (
-                          <tr key={log.id} className="hover:bg-[#151b27]/40">
-                            <td className="px-3 py-2.5 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                          <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-[#151b27]/40">
+                            <td className="px-3 py-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                               {new Date(log.created_at).toLocaleTimeString()}
                             </td>
                             <td className="px-3 py-2.5 font-mono text-[11px]">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
                                 {log.endpoint}
                               </span>
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-cyan-300">{log.requested_alias}</td>
+                            <td className="px-3 py-2.5 font-mono text-cyan-700 dark:text-cyan-300">{log.requested_alias}</td>
                             <td className="px-3 py-2.5">
-                              <div className="text-slate-200">{log.routed_provider || '-'}</div>
-                              <div className="font-mono text-[11px] text-slate-400">
+                              <div className="text-slate-800 dark:text-slate-200">{log.routed_provider || '-'}</div>
+                              <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                 {log.routed_model || ''}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                            <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
                               <span>{log.total_tokens.toLocaleString()}</span>{' '}
                               <span className="text-[10px] text-slate-500">
                                 ({log.prompt_tokens}/{log.completion_tokens})
@@ -3071,14 +3196,14 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             </td>
                             <td className="px-3 py-2.5">
                               {log.has_tool_calls ? (
-                                <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-mono">
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[10px] font-mono">
                                   TOOLS
                                 </span>
                               ) : (
-                                <span className="text-slate-600">-</span>
+                                <span className="text-slate-400 dark:text-slate-600">-</span>
                               )}
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                            <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
                               {log.latency_ms} ms
                             </td>
                             <td className="px-3 py-2.5">
@@ -3086,21 +3211,21 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                                 <span
                                   className={`px-1.5 py-0.5 rounded font-mono text-[11px] ${
                                     log.status_code < 300
-                                      ? 'bg-emerald-500/15 text-emerald-300'
-                                      : 'bg-rose-500/15 text-rose-300'
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                                   }`}
                                 >
                                   {log.status_code}
                                 </span>
                                 {log.fallback_used && (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px]">
                                     FALLBACK
                                   </span>
                                 )}
                               </div>
                               {(log.fallback_reason || log.error_message) && (
                                 <div
-                                  className="text-[10px] text-slate-400 max-w-xs truncate mt-0.5"
+                                  className="text-[10px] text-slate-500 dark:text-slate-400 max-w-xs truncate mt-0.5"
                                   title={log.fallback_reason || log.error_message || ''}
                                 >
                                   {log.fallback_reason || log.error_message}
@@ -3125,117 +3250,220 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               </section>
             )}
 
-            {/* TAB 5: WEBHOOK ALERTS */}
+            {/* TAB 5: WEBHOOKS & REAL-TIME ALERTS */}
             {tab === 'webhooks' && (
-              <section className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <section className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold text-white">Webhook Notification Alerts</h2>
-                    <p className="text-xs text-slate-400">
-                      Register HTTP endpoints to receive instant POST alerts when any AI provider reports an error rate exceeding 15%.
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                      Webhooks &amp; Real-Time Alerts
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Register HTTP endpoints to receive instant POST alerts for key cooldowns, provider error spikes, and unauthorized access attempts.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 bg-white dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400 text-[11px]">Test Event:</span>
+                      <select
+                        value={webhookTestEvent}
+                        onChange={(e) =>
+                          setWebhookTestEvent(
+                            e.target.value as 'test_webhook_ping' | WebhookEventType
+                          )
+                        }
+                        aria-label="Test webhook event type"
+                        className="bg-transparent text-slate-800 dark:text-slate-100 font-medium focus:outline-none cursor-pointer"
+                      >
+                        <option value="test_webhook_ping">Test Ping</option>
+                        <option value="key_cooldown">Key Cooldown</option>
+                        <option value="error_spike">Error Spike</option>
+                        <option value="unauthorized_access">Unauthorized Access</option>
+                      </select>
+                    </div>
                     <button
                       onClick={() => loadWebhooks().catch(() => {})}
-                      className="px-3 py-2 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 transition flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Refresh
                     </button>
                     <button
                       onClick={() => {
-                        setWebhookForm({ id: null, url: '', secret: '', enabled: true });
+                        setWebhookForm({
+                          id: null,
+                          url: '',
+                          secret: '',
+                          events: ['key_cooldown', 'error_spike', 'unauthorized_access'],
+                          enabled: true,
+                        });
                         setWebhookModalOpen(true);
                       }}
-                      className="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-medium text-white transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Register Webhook URL
+                      Register Webhook
                     </button>
                   </div>
                 </div>
 
-                <div className="bg-[#0f131c] border border-slate-800 rounded-xl overflow-hidden">
+                {/* Alert Trigger Summary Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {WEBHOOK_EVENT_OPTIONS.map((opt) => (
+                    <div
+                      key={opt.key}
+                      className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 shadow-sm dark:shadow-none"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span
+                          className={`text-[11px] font-medium px-2 py-0.5 rounded border ${opt.badgeClass}`}
+                        >
+                          {opt.label}
+                        </span>
+                        <code className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                          {opt.key}
+                        </code>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                        {opt.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm dark:shadow-none">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-[#151b27] text-slate-400 uppercase text-[11px]">
+                      <thead className="bg-slate-100 dark:bg-[#151b27] text-slate-600 dark:text-slate-400 uppercase text-[11px]">
                         <tr>
                           <th className="px-4 py-3">ID</th>
                           <th className="px-4 py-3">Endpoint URL</th>
+                          <th className="px-4 py-3">Subscribed Events</th>
                           <th className="px-4 py-3">HMAC Secret</th>
                           <th className="px-4 py-3">Status</th>
                           <th className="px-4 py-3">Last Triggered</th>
-                          <th className="px-4 py-3">Total Triggers</th>
+                          <th className="px-4 py-3">Triggers</th>
                           <th className="px-4 py-3 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {webhooks.length === 0 ? (
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                        {filteredWebhooks.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                              No webhooks registered yet. Click "Register Webhook URL" to add one.
+                            <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                              {webhooks.length === 0
+                                ? 'No webhooks registered yet. Click "Register Webhook" to subscribe an endpoint.'
+                                : `No webhooks matched "${globalSearch}".`}
                             </td>
                           </tr>
                         ) : (
-                          webhooks.map((wh) => (
-                            <tr key={wh.id} className="hover:bg-[#151b27]/40">
-                              <td className="px-4 py-3 font-mono text-slate-400">#{wh.id}</td>
-                              <td className="px-4 py-3 font-mono text-cyan-300 max-w-xs truncate" title={wh.url}>
-                                {wh.url}
-                              </td>
-                              <td className="px-4 py-3 font-mono text-slate-400">
-                                {wh.secret_masked || <span className="text-slate-600">None</span>}
-                              </td>
-                              <td className="px-4 py-3">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                                    wh.enabled
-                                      ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-800/60'
-                                      : 'bg-slate-800 text-slate-400 border border-slate-700'
-                                  }`}
+                          filteredWebhooks.map((wh) => {
+                            const activeEvents: WebhookEventType[] =
+                              Array.isArray(wh.events) && wh.events.length > 0
+                                ? wh.events
+                                : ['key_cooldown', 'error_spike', 'unauthorized_access'];
+                            return (
+                              <tr key={wh.id} className="hover:bg-slate-50 dark:hover:bg-[#151b27]/40">
+                                <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">
+                                  #{wh.id}
+                                </td>
+                                <td
+                                  className="px-4 py-3 font-mono text-cyan-700 dark:text-cyan-300 max-w-xs truncate"
+                                  title={wh.url}
                                 >
-                                  {wh.enabled ? 'Active' : 'Disabled'}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-slate-400 text-[11px]">
-                                {wh.last_triggered_at
-                                  ? new Date(wh.last_triggered_at).toLocaleString()
-                                  : 'Never'}
-                              </td>
-                              <td className="px-4 py-3 font-mono text-slate-300 tabular-nums">
-                                {wh.total_triggers}
-                              </td>
-                              <td className="px-4 py-3 text-right space-x-2">
-                                <button
-                                  onClick={() => testWebhook(wh.id)}
-                                  className="px-2.5 py-1 rounded bg-[#151b27] hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer"
-                                >
-                                  Test Ping
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setWebhookForm({
-                                      id: wh.id,
-                                      url: wh.url,
-                                      secret: '',
-                                      enabled: wh.enabled,
-                                    });
-                                    setWebhookModalOpen(true);
-                                  }}
-                                  className="px-2.5 py-1 rounded bg-[#151b27] hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  onClick={() => deleteWebhook(wh.id)}
-                                  className="px-2.5 py-1 rounded bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 cursor-pointer"
-                                >
-                                  Delete
-                                </button>
-                              </td>
-                            </tr>
-                          ))
+                                  {wh.url}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="flex flex-wrap gap-1">
+                                    {activeEvents.map((evKey) => {
+                                      const meta = WEBHOOK_EVENT_OPTIONS.find((o) => o.key === evKey);
+                                      return (
+                                        <span
+                                          key={evKey}
+                                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                                            meta?.badgeClass ||
+                                            'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                          }`}
+                                        >
+                                          {meta?.label || evKey}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                  {wh.secret_masked || (
+                                    <span className="text-slate-400 dark:text-slate-600">Unsigned</span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                                      wh.enabled
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800/60'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    {wh.enabled ? 'Active' : 'Paused'}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-slate-600 dark:text-slate-400 text-[11px] whitespace-nowrap">
+                                  <div>
+                                    {wh.last_triggered_at
+                                      ? new Date(wh.last_triggered_at).toLocaleString()
+                                      : 'Never'}
+                                  </div>
+                                  {wh.last_event && (
+                                    <div className="font-mono text-[10px] text-slate-500 mt-0.5">
+                                      event: {wh.last_event}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                                  {wh.total_triggers}
+                                </td>
+                                <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => testWebhook(wh.id)}
+                                    title={`Send ${webhookTestEvent} test payload`}
+                                    className="px-2.5 py-1 rounded bg-cyan-50 dark:bg-cyan-950/60 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 text-cyan-700 dark:text-cyan-300 border border-cyan-300 dark:border-cyan-800/60 cursor-pointer"
+                                  >
+                                    Send Test
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleWebhookEnabled(wh)}
+                                    className="px-2.5 py-1 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 cursor-pointer"
+                                  >
+                                    {wh.enabled ? 'Pause' : 'Enable'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWebhookForm({
+                                        id: wh.id,
+                                        url: wh.url,
+                                        secret: '',
+                                        events: activeEvents,
+                                        enabled: wh.enabled,
+                                      });
+                                      setWebhookModalOpen(true);
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteWebhook(wh.id)}
+                                    className="px-2.5 py-1 rounded bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800/50 cursor-pointer"
+                                  >
+                                    Delete
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
@@ -3251,58 +3479,106 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Webhook Modal */}
       {webhookModalOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4"
           onClick={() => setWebhookModalOpen(false)}
         >
           <div
-            className="bg-[#0f131c] border border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4"
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-lg p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-white">
-              {webhookForm.id ? 'Edit Webhook URL' : 'Register Webhook Alert URL'}
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              {webhookForm.id ? 'Edit Webhook Endpoint' : 'Register Webhook Endpoint'}
             </h3>
-            <form onSubmit={saveWebhook} className="space-y-3.5 text-xs">
+            <form onSubmit={saveWebhook} className="space-y-4 text-xs">
               <div>
-                <label className="block text-slate-300 mb-1">Webhook Endpoint URL</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  Webhook Endpoint URL
+                </label>
                 <input
                   type="url"
                   value={webhookForm.url}
                   onChange={(e) => setWebhookForm({ ...webhookForm, url: e.target.value })}
                   required
-                  placeholder="https://example.com/api/webhook"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                  placeholder="https://example.com/api/nexusgate-webhook"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                 />
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Receives a POST alert when any provider's HTTP error rate exceeds 15%.
+                  Must be an external <code>http://</code> or <code>https://</code> endpoint. Receives JSON POST requests with <code>X-NexusGate-Event</code>.
                 </p>
               </div>
+
               <div>
-                <label className="block text-slate-300 mb-1">Optional HMAC Secret (for X-NexusGate-Signature)</label>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1.5">
+                  Subscribed Real-Time Alert Events
+                </label>
+                <div className="space-y-2">
+                  {WEBHOOK_EVENT_OPTIONS.map((ev) => {
+                    const checked = webhookForm.events.includes(ev.key);
+                    return (
+                      <label
+                        key={ev.key}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition ${
+                          checked
+                            ? 'bg-cyan-50/70 dark:bg-cyan-950/30 border-cyan-300 dark:border-cyan-700/60'
+                            : 'bg-slate-50 dark:bg-[#090b10] border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleWebhookEventSelection(ev.key)}
+                          className="mt-0.5 rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-600 focus:ring-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-slate-900 dark:text-slate-100">
+                              {ev.label}
+                            </span>
+                            <code className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                              {ev.key}
+                            </code>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {ev.description}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 dark:text-slate-300 font-medium mb-1">
+                  Optional HMAC Secret (for X-NexusGate-Signature)
+                </label>
                 <input
                   type="text"
                   value={webhookForm.secret}
                   onChange={(e) => setWebhookForm({ ...webhookForm, secret: e.target.value })}
                   placeholder="Leave blank to keep existing or skip signing"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                 />
               </div>
+
               <div className="flex items-center gap-2 pt-1">
                 <input
                   type="checkbox"
                   id="whEnabled"
                   checked={webhookForm.enabled}
                   onChange={(e) => setWebhookForm({ ...webhookForm, enabled: e.target.checked })}
-                  className="rounded bg-slate-900 border-slate-600 text-cyan-500"
+                  className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-600 focus:ring-0"
                 />
-                <label htmlFor="whEnabled" className="text-slate-300 cursor-pointer">
+                <label htmlFor="whEnabled" className="text-slate-700 dark:text-slate-300 cursor-pointer">
                   Active / Enabled
                 </label>
               </div>
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-800">
+
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setWebhookModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#151b27] hover:bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -3322,54 +3598,54 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Provider Modal */}
       {providerModalOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4"
           onClick={() => setProviderModalOpen(false)}
         >
           <div
-            className="bg-[#0f131c] border border-slate-700 rounded-xl w-full max-w-lg p-6 space-y-4"
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-lg p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-white">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
               {providerForm.id ? 'Edit Provider' : 'Add AI Provider'}
             </h3>
             <form onSubmit={saveProvider} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-300 mb-1">Provider Name</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">Provider Name</label>
                 <input
                   type="text"
                   value={providerForm.name}
                   onChange={(e) => setProviderForm({ ...providerForm, name: e.target.value })}
                   required
                   placeholder="e.g. Google Gemini, Groq, Ollama"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Base URL</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">Base URL</label>
                 <input
                   type="url"
                   value={providerForm.base_url}
                   onChange={(e) => setProviderForm({ ...providerForm, base_url: e.target.value })}
                   required
                   placeholder="https://api.openai.com/v1"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                 />
                 {(() => {
                   const suggested = getSuggestedApiBaseUrl(providerForm.base_url);
                   if (!suggested) {
                     return (
                       <p className="text-[11px] text-slate-500 mt-1">
-                        API endpoint URL (e.g. <span className="font-mono text-slate-400">https://api.openai.com/v1</span>), not the web dashboard page.
+                        API endpoint URL (e.g. <span className="font-mono text-slate-600 dark:text-slate-400">https://api.openai.com/v1</span>), not the web dashboard page.
                       </p>
                     );
                   }
                   return (
-                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-amber-950/40 border border-amber-800/60 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/60 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
                       <span>Web console URL detected. Use the API endpoint instead:</span>
                       <button
                         type="button"
                         onClick={() => setProviderForm({ ...providerForm, base_url: suggested })}
-                        className="shrink-0 font-mono text-cyan-300 hover:text-cyan-200 underline cursor-pointer"
+                        className="shrink-0 font-mono text-cyan-700 dark:text-cyan-300 hover:text-cyan-600 dark:hover:text-cyan-200 underline cursor-pointer"
                       >
                         {suggested}
                       </button>
@@ -3379,7 +3655,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 mb-1">Protocol / Adapter Mode</label>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Protocol / Adapter Mode</label>
                   <select
                     value={providerForm.protocol}
                     onChange={(e) =>
@@ -3388,7 +3664,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         protocol: e.target.value as ProtocolType,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                   >
                     <option value="openai">OpenAI-Compatible</option>
                     <option value="gemini">Google Gemini Native</option>
@@ -3396,7 +3672,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   </select>
                 </div>
                 <div className="flex items-end pb-2">
-                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={providerForm.sanitize_tool_schema}
@@ -3406,14 +3682,14 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                           sanitize_tool_schema: e.target.checked,
                         })
                       }
-                      className="rounded bg-slate-900 border-slate-600 text-cyan-500"
+                      className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-500"
                     />
                     <span>Sanitize Tool Schema</span>
                   </label>
                 </div>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Optional Default Headers (JSON)</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">Optional Default Headers (JSON)</label>
                 <input
                   type="text"
                   value={providerForm.headers_text}
@@ -3421,14 +3697,14 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     setProviderForm({ ...providerForm, headers_text: e.target.value })
                   }
                   placeholder='{"HTTP-Referer": "https://myapp.local"}'
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setProviderModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#151b27] text-slate-300"
+                  className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
                 >
                   Cancel
                 </button>
@@ -3447,44 +3723,44 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Add Provider Key Modal */}
       {providerKeyModalOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4"
           onClick={() => setProviderKeyModalOpen(false)}
         >
           <div
-            className="bg-[#0f131c] border border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4"
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-white">
-              Add Key to <span className="text-cyan-300">{keyForm.providerName}</span>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Add Key to <span className="text-cyan-600 dark:text-cyan-300">{keyForm.providerName}</span>
             </h3>
             <form onSubmit={saveProviderKey} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-300 mb-1">Key Label</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">Key Label</label>
                 <input
                   type="text"
                   value={keyForm.label}
                   onChange={(e) => setKeyForm({ ...keyForm, label: e.target.value })}
                   required
                   placeholder="e.g. Free Key #1"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">API Key Secret</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">API Key Secret</label>
                 <input
                   type="password"
                   value={keyForm.api_key}
                   onChange={(e) => setKeyForm({ ...keyForm, api_key: e.target.value })}
                   required
                   placeholder="Paste upstream API key"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setProviderKeyModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#151b27] text-slate-300"
+                  className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
                 >
                   Cancel
                 </button>
@@ -3503,31 +3779,31 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Model Alias Modal */}
       {aliasModalOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setAliasModalOpen(false)}
         >
           <div
-            className="bg-[#0f131c] border border-slate-700 rounded-xl w-full max-w-2xl p-6 space-y-4 my-8"
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-2xl p-6 space-y-4 my-8 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-white">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
               {aliasForm.id ? 'Edit Model Alias' : 'Create Model Alias'}
             </h3>
             <form onSubmit={saveAlias} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-300 mb-1">Alias Name (used by agents)</label>
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">Alias Name (used by agents)</label>
                   <input
                     type="text"
                     value={aliasForm.alias_name}
                     onChange={(e) => setAliasForm({ ...aliasForm, alias_name: e.target.value })}
                     required
                     placeholder="e.g. agent-smart, claude-sonnet-4-5"
-                    className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-300 mb-1">
+                  <label className="block text-slate-700 dark:text-slate-300 mb-1">
                     Primary Max Context Tokens Threshold
                   </label>
                   <input
@@ -3541,33 +3817,33 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     }
                     required
                     min={512}
-                    className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Description</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">Description</label>
                 <input
                   type="text"
                   value={aliasForm.description}
                   onChange={(e) => setAliasForm({ ...aliasForm, description: e.target.value })}
                   placeholder="Fast Groq primary with Gemini 2.5 Flash high-context fallback"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex flex-wrap gap-5">
-                <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={aliasForm.safe_context_trimming}
                     onChange={(e) =>
                       setAliasForm({ ...aliasForm, safe_context_trimming: e.target.checked })
                     }
-                    className="rounded bg-slate-900 border-slate-600 text-cyan-500"
+                    className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-500"
                   />
                   <span>Enable Safe Context Trimming (preserves system + tool pairs)</span>
                 </label>
-                <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <label className="flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={aliasForm.supports_function_calling}
@@ -3577,15 +3853,15 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         supports_function_calling: e.target.checked,
                       })
                     }
-                    className="rounded bg-slate-900 border-slate-600 text-cyan-500"
+                    className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-500"
                   />
                   <span>Supports Function Calling</span>
                 </label>
               </div>
 
-              <div className="space-y-2 border-t border-slate-800 pt-3">
+              <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-200">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
                     Priority-Ordered Upstream Routes
                   </span>
                   <button
@@ -3603,7 +3879,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         ],
                       })
                     }
-                    className="text-cyan-400 hover:text-cyan-300"
+                    className="text-cyan-600 dark:text-cyan-400 hover:text-cyan-500 dark:hover:text-cyan-300"
                   >
                     + Add Route
                   </button>
@@ -3611,9 +3887,9 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 {aliasForm.routes.map((r, idx) => (
                   <div
                     key={idx}
-                    className="grid grid-cols-12 gap-2 items-center bg-[#090b10] p-2.5 rounded-lg border border-slate-800"
+                    className="grid grid-cols-12 gap-2 items-center bg-slate-50 dark:bg-[#090b10] p-2.5 rounded-lg border border-slate-200 dark:border-slate-800"
                   >
-                    <div className="col-span-1 font-mono text-cyan-400 text-center">P{idx + 1}</div>
+                    <div className="col-span-1 font-mono text-cyan-600 dark:text-cyan-400 text-center">P{idx + 1}</div>
                     <div className="col-span-4">
                       <select
                         value={r.provider_id}
@@ -3626,7 +3902,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                           setAliasForm({ ...aliasForm, routes: next });
                         }}
                         required
-                        className="w-full px-2 py-1.5 rounded bg-[#0f131c] border border-slate-700 text-white"
+                        className="w-full px-2 py-1.5 rounded bg-white dark:bg-[#0f131c] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                       >
                         <option value="">Select Provider...</option>
                         {providers.map((p) => (
@@ -3647,7 +3923,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         }}
                         required
                         placeholder="Upstream model ID"
-                        className="w-full px-2 py-1.5 rounded bg-[#0f131c] border border-slate-700 text-white font-mono"
+                        className="w-full px-2 py-1.5 rounded bg-white dark:bg-[#0f131c] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                       />
                     </div>
                     <div className="col-span-2">
@@ -3664,7 +3940,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                         }}
                         placeholder="Max ctx"
                         title="Optional context limit override for this route"
-                        className="w-full px-2 py-1.5 rounded bg-[#0f131c] border border-slate-700 text-white font-mono"
+                        className="w-full px-2 py-1.5 rounded bg-white dark:bg-[#0f131c] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                       />
                     </div>
                     <div className="col-span-1 flex justify-end">
@@ -3676,7 +3952,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                             routes: aliasForm.routes.filter((_, i) => i !== idx),
                           })
                         }
-                        className="text-rose-400 hover:text-rose-300 px-1"
+                        className="text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 px-1"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -3689,7 +3965,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 <button
                   type="button"
                   onClick={() => setAliasModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#151b27] text-slate-300"
+                  className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
                 >
                   Cancel
                 </button>
@@ -3708,28 +3984,28 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Generate Agent API Key Modal */}
       {clientKeyModalOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4"
           onClick={() => setClientKeyModalOpen(false)}
         >
           <div
-            className="bg-[#0f131c] border border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4"
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-white">Generate Agent API Key</h3>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">Generate Agent API Key</h3>
             <form onSubmit={saveClientKey} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-300 mb-1">Agent / Client Label</label>
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">Agent / Client Label</label>
                 <input
                   type="text"
                   value={clientKeyForm.label}
                   onChange={(e) => setClientKeyForm({ ...clientKeyForm, label: e.target.value })}
                   required
                   placeholder="e.g. Claude Code MacBook, OpenClaw Worker"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">
+                <label className="block text-slate-700 dark:text-slate-300 mb-1">
                   Optional RPM Limit (leave blank for unlimited)
                 </label>
                 <input
@@ -3740,12 +4016,12 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   }
                   min={1}
                   placeholder="e.g. 60"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono"
                 />
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300">Optional Tag</label>
+                  <label className="text-slate-700 dark:text-slate-300">Optional Tag</label>
                   <div className="flex flex-wrap items-center gap-1 text-[11px]">
                     {TAG_PRESETS.map((tp) => (
                       <button
@@ -3773,10 +4049,10 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   onChange={(e) => setClientKeyForm({ ...clientKeyForm, tag: e.target.value })}
                   maxLength={40}
                   placeholder="e.g. Production, Testing, Development"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
                 <div className="flex items-center gap-1.5 mt-2">
-                  <span className="text-[11px] text-slate-400 mr-1">Tag Color:</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Tag Color:</span>
                   {TAG_COLOR_OPTIONS.map((opt) => (
                     <button
                       key={opt.key}
@@ -3785,8 +4061,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                       onClick={() => setClientKeyForm({ ...clientKeyForm, tag_color: opt.key })}
                       className={`w-5 h-5 rounded-full border flex items-center justify-center transition ${
                         clientKeyForm.tag_color === opt.key
-                          ? 'border-white scale-110'
-                          : 'border-slate-700 opacity-70 hover:opacity-100'
+                          ? 'border-slate-900 dark:border-white scale-110'
+                          : 'border-slate-300 dark:border-slate-700 opacity-70 hover:opacity-100'
                       }`}
                     >
                       <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
@@ -3796,35 +4072,35 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300">
+                  <label className="text-slate-700 dark:text-slate-300">
                     Optional Expiry Date (auto-revokes after date)
                   </label>
                   <div className="flex items-center gap-1 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setExpiryPreset(7)}
-                      className="px-1.5 py-0.5 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-slate-300"
+                      className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                     >
                       7d
                     </button>
                     <button
                       type="button"
                       onClick={() => setExpiryPreset(30)}
-                      className="px-1.5 py-0.5 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-slate-300"
+                      className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                     >
                       30d
                     </button>
                     <button
                       type="button"
                       onClick={() => setExpiryPreset(90)}
-                      className="px-1.5 py-0.5 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-slate-300"
+                      className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                     >
                       90d
                     </button>
                     <button
                       type="button"
                       onClick={() => setClientKeyForm({ ...clientKeyForm, expiry_date: '' })}
-                      className="px-1.5 py-0.5 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-slate-400"
+                      className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400"
                     >
                       Never
                     </button>
@@ -3836,14 +4112,14 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   onChange={(e) =>
                     setClientKeyForm({ ...clientKeyForm, expiry_date: e.target.value })
                   }
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white font-mono [color-scheme:dark]"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white font-mono dark:[color-scheme:dark]"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setClientKeyModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-[#151b27] text-slate-300"
+                  className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
                 >
                   Cancel
                 </button>
@@ -3862,16 +4138,16 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
       {/* Edit Client Key Tag Modal */}
       {keyTagModalOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4"
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4"
           onClick={() => setKeyTagModalOpen(false)}
         >
           <div
-            className="bg-[#0f131c] border border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4"
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-md p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-semibold text-white flex items-center gap-2">
-              <Tag className="w-4 h-4 text-cyan-400" />
-              Tag Agent Key: <span className="text-cyan-300">{keyTagForm.label}</span>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <Tag className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+              Tag Agent Key: <span className="text-cyan-700 dark:text-cyan-300">{keyTagForm.label}</span>
             </h3>
             <form
               onSubmit={(e) => {
@@ -3882,7 +4158,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
             >
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-slate-300">Tag Name</label>
+                  <label className="text-slate-700 dark:text-slate-300">Tag Name</label>
                   <div className="flex flex-wrap items-center gap-1 text-[11px]">
                     {TAG_PRESETS.map((tp) => (
                       <button
@@ -3910,11 +4186,11 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   onChange={(e) => setKeyTagForm({ ...keyTagForm, tag: e.target.value })}
                   maxLength={40}
                   placeholder="Leave blank to remove tag"
-                  className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-white"
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 mr-1">Tag Color:</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Tag Color:</span>
                 {TAG_COLOR_OPTIONS.map((opt) => (
                   <button
                     key={opt.key}
@@ -3923,8 +4199,8 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                     onClick={() => setKeyTagForm({ ...keyTagForm, tag_color: opt.key })}
                     className={`w-5 h-5 rounded-full border flex items-center justify-center transition ${
                       keyTagForm.tag_color === opt.key
-                        ? 'border-white scale-110'
-                        : 'border-slate-700 opacity-70 hover:opacity-100'
+                        ? 'border-slate-900 dark:border-white scale-110'
+                        : 'border-slate-300 dark:border-slate-700 opacity-70 hover:opacity-100'
                     }`}
                   >
                     <span className={`w-3 h-3 rounded-full ${opt.dot}`} />
@@ -3935,7 +4211,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                 <button
                   type="button"
                   onClick={() => submitKeyTag(true)}
-                  className="px-3 py-2 rounded-lg bg-[#151b27] hover:bg-rose-950 border border-slate-700 text-rose-300"
+                  className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-rose-50 dark:hover:bg-rose-950 border border-slate-300 dark:border-slate-700 text-rose-600 dark:text-rose-300"
                 >
                   Remove Tag
                 </button>
@@ -3943,7 +4219,7 @@ export default function LiveConsole({ onOpenPlayground }: LiveConsoleProps = {})
                   <button
                     type="button"
                     onClick={() => setKeyTagModalOpen(false)}
-                    className="px-4 py-2 rounded-lg bg-[#151b27] text-slate-300"
+                    className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700"
                   >
                     Cancel
                   </button>

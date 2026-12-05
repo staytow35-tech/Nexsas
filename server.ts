@@ -6,11 +6,24 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import pg from 'pg';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const localEnvPath = path.resolve(__dirname, '.env');
+if (fs.existsSync(localEnvPath)) {
+  const parsedEnv = dotenv.parse(fs.readFileSync(localEnvPath, 'utf8'));
+  for (const [k, v] of Object.entries(parsedEnv)) {
+    const trimmedVal = v.trim();
+    const curVal = (process.env[k] || '').trim();
+    if (trimmedVal && (!curVal || (k === 'DATABASE_URL' && curVal.startsWith('sqlite')))) {
+      process.env[k] = trimmedVal;
+    }
+  }
+}
 
 const PORT = Number(process.env.PORT || 3000);
 let SESSION_SECRET = (process.env.SESSION_SECRET || '').trim();
@@ -20,229 +33,439 @@ const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_SECONDS || 120) 
 const DB_PATH = path.resolve(__dirname, process.env.SQLITE_PATH || 'gateway.db');
 
 // ---------------------------------------------------------------------------
-// SQLite Initialization (Node 22 built-in node:sqlite)
+// Dual Database Adapter (PostgreSQL via pg or SQLite via node:sqlite)
 // ---------------------------------------------------------------------------
 
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA synchronous = NORMAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS providers (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT UNIQUE NOT NULL,
-    base_url TEXT NOT NULL,
-    protocol TEXT NOT NULL DEFAULT 'openai',
-    sanitize_tool_schema INTEGER NOT NULL DEFAULT 0,
-    default_headers_json TEXT NOT NULL DEFAULT '{}',
-    enabled INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS provider_keys (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
-    label TEXT NOT NULL DEFAULT 'Default Key',
-    api_key TEXT NOT NULL,
-    enabled INTEGER NOT NULL DEFAULT 1,
-    cooldown_until TEXT,
-    total_requests INTEGER NOT NULL DEFAULT 0,
-    total_errors INTEGER NOT NULL DEFAULT 0,
-    last_used_at TEXT,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS model_aliases (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    alias_name TEXT UNIQUE NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    max_context_tokens INTEGER NOT NULL DEFAULT 128000,
-    safe_context_trimming INTEGER NOT NULL DEFAULT 0,
-    supports_function_calling INTEGER NOT NULL DEFAULT 1,
-    enabled INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS alias_routes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    alias_id INTEGER NOT NULL REFERENCES model_aliases(id) ON DELETE CASCADE,
-    provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
-    upstream_model TEXT NOT NULL,
-    priority INTEGER NOT NULL DEFAULT 1,
-    max_context_tokens INTEGER,
-    enabled INTEGER NOT NULL DEFAULT 1
-  );
-
-  CREATE TABLE IF NOT EXISTS client_api_keys (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    label TEXT NOT NULL,
-    key_hash TEXT UNIQUE NOT NULL,
-    key_prefix TEXT NOT NULL,
-    rpm_limit INTEGER,
-    total_requests INTEGER NOT NULL DEFAULT 0,
-    total_tokens INTEGER NOT NULL DEFAULT 0,
-    revoked INTEGER NOT NULL DEFAULT 0,
-    tag TEXT,
-    tag_color TEXT NOT NULL DEFAULT 'cyan',
-    expiry_date TEXT,
-    last_used_at TEXT,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS request_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    client_key_label TEXT,
-    endpoint TEXT NOT NULL,
-    requested_alias TEXT NOT NULL,
-    routed_provider TEXT,
-    routed_model TEXT,
-    protocol_used TEXT,
-    status_code INTEGER NOT NULL,
-    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-    completion_tokens INTEGER NOT NULL DEFAULT 0,
-    total_tokens INTEGER NOT NULL DEFAULT 0,
-    has_tool_calls INTEGER NOT NULL DEFAULT 0,
-    fallback_used INTEGER NOT NULL DEFAULT 0,
-    fallback_reason TEXT,
-    latency_ms INTEGER NOT NULL DEFAULT 0,
-    error_message TEXT,
-    created_at TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS system_settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS webhooks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    url TEXT NOT NULL,
-    secret TEXT DEFAULT '',
-    enabled INTEGER NOT NULL DEFAULT 1,
-    last_triggered_at TEXT,
-    total_triggers INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-  );
-`);
-
-{
-  const cols = db.prepare('PRAGMA table_info(client_api_keys)').all() as Array<{ name: string }>;
-  const colNames = new Set(cols.map((c) => c.name));
-  if (!colNames.has('expiry_date')) {
-    db.exec('ALTER TABLE client_api_keys ADD COLUMN expiry_date TEXT;');
+function normalizeDatabaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('postgresql+asyncpg://')) {
+    return `postgresql://${trimmed.slice('postgresql+asyncpg://'.length)}`;
   }
-  if (!colNames.has('tag')) {
-    db.exec('ALTER TABLE client_api_keys ADD COLUMN tag TEXT;');
+  if (trimmed.startsWith('postgres+asyncpg://')) {
+    return `postgres://${trimmed.slice('postgres+asyncpg://'.length)}`;
   }
-  if (!colNames.has('tag_color')) {
-    db.exec("ALTER TABLE client_api_keys ADD COLUMN tag_color TEXT NOT NULL DEFAULT 'cyan';");
-  }
+  return trimmed;
 }
 
-{
+const DATABASE_URL = normalizeDatabaseUrl(process.env.DATABASE_URL || '');
+const IS_POSTGRES =
+  DATABASE_URL.startsWith('postgres://') || DATABASE_URL.startsWith('postgresql://');
+const dbEngine: 'postgresql' | 'sqlite' = IS_POSTGRES ? 'postgresql' : 'sqlite';
+
+type SqlParam = string | number | bigint | Uint8Array | null;
+
+let pgPool: pg.Pool | null = null;
+let sqliteDb: DatabaseSync | null = null;
+
+if (IS_POSTGRES) {
+  let cleanConnStr = DATABASE_URL;
+  let useSsl = false;
+  try {
+    const parsed = new URL(DATABASE_URL);
+    const host = parsed.hostname.toLowerCase();
+    const sslMode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
+    if (sslMode !== 'disable' && host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
+      useSsl = true;
+      parsed.searchParams.delete('sslmode');
+      cleanConnStr = parsed.toString();
+    }
+  } catch {
+    useSsl = DATABASE_URL.includes('.render.com') || DATABASE_URL.includes('sslmode=require');
+  }
+  pgPool = new pg.Pool({
+    connectionString: cleanConnStr,
+    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 15000,
+  });
+  pgPool.on('error', (err) => {
+    console.error('PostgreSQL pool error:', err.message);
+  });
+} else {
+  sqliteDb = new DatabaseSync(DB_PATH);
+  sqliteDb.exec('PRAGMA journal_mode = WAL;');
+  sqliteDb.exec('PRAGMA synchronous = NORMAL;');
+  sqliteDb.exec('PRAGMA foreign_keys = ON;');
+}
+
+function toPgSql(sql: string): string {
+  let out = '';
+  let paramIdx = 1;
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'" && !inDouble) {
+      out += ch;
+      if (inSingle && sql[i + 1] === "'") {
+        out += "'";
+        i++;
+      } else {
+        inSingle = !inSingle;
+      }
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      out += ch;
+      continue;
+    }
+    if (ch === '?' && !inSingle && !inDouble) {
+      out += `$${paramIdx++}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+async function dbGet<T = Record<string, unknown>>(
+  sql: string,
+  ...params: SqlParam[]
+): Promise<T | undefined> {
+  if (IS_POSTGRES && pgPool) {
+    const res = await pgPool.query(toPgSql(sql), params);
+    return res.rows[0] as T | undefined;
+  }
+  return sqliteDb!.prepare(sql).get(...params) as T | undefined;
+}
+
+async function dbAll<T = Record<string, unknown>>(
+  sql: string,
+  ...params: SqlParam[]
+): Promise<T[]> {
+  if (IS_POSTGRES && pgPool) {
+    const res = await pgPool.query(toPgSql(sql), params);
+    return res.rows as T[];
+  }
+  return sqliteDb!.prepare(sql).all(...params) as T[];
+}
+
+async function dbRun(
+  sql: string,
+  ...params: SqlParam[]
+): Promise<{ changes: number; lastInsertRowid: number }> {
+  if (IS_POSTGRES && pgPool) {
+    let pgSql = toPgSql(sql).trim().replace(/;+$/, '');
+    const isInsert = /^\s*INSERT\s+INTO\s+/i.test(pgSql);
+    const hasReturning = /\bRETURNING\b/i.test(pgSql);
+    const isSystemSettings = /^\s*INSERT\s+INTO\s+system_settings\b/i.test(pgSql);
+    const hasOnConflict = /\bON\s+CONFLICT\b/i.test(pgSql);
+    if (isInsert && !hasReturning && !isSystemSettings && !hasOnConflict) {
+      pgSql = `${pgSql} RETURNING id`;
+    }
+    const res = await pgPool.query(pgSql, params);
+    const insertedId = res.rows[0]?.id !== undefined ? Number(res.rows[0].id) : 0;
+    return {
+      changes: res.rowCount ?? 0,
+      lastInsertRowid: insertedId,
+    };
+  }
+  const info = sqliteDb!.prepare(sql).run(...params);
+  return {
+    changes: Number(info.changes ?? 0),
+    lastInsertRowid: Number(info.lastInsertRowid ?? 0),
+  };
+}
+
+async function dbExec(sql: string): Promise<void> {
+  if (IS_POSTGRES && pgPool) {
+    await pgPool.query(sql);
+    return;
+  }
+  sqliteDb!.exec(sql);
+}
+
+const asyncHandler =
+  (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) =>
+  (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch((err) => {
+      console.error('Unhandled route error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ detail: (err as Error).message || 'Internal server error' });
+      } else {
+        next(err);
+      }
+    });
+  };
+
+async function initDatabase(): Promise<void> {
+  const PK = IS_POSTGRES ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+
+  await dbExec(`
+    CREATE TABLE IF NOT EXISTS providers (
+      id ${PK},
+      name TEXT UNIQUE NOT NULL,
+      base_url TEXT NOT NULL,
+      protocol TEXT NOT NULL DEFAULT 'openai',
+      sanitize_tool_schema INTEGER NOT NULL DEFAULT 0,
+      default_headers_json TEXT NOT NULL DEFAULT '{}',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS provider_keys (
+      id ${PK},
+      provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+      label TEXT NOT NULL DEFAULT 'Default Key',
+      api_key TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      cooldown_until TEXT,
+      total_requests INTEGER NOT NULL DEFAULT 0,
+      total_errors INTEGER NOT NULL DEFAULT 0,
+      last_used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS model_aliases (
+      id ${PK},
+      alias_name TEXT UNIQUE NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      max_context_tokens INTEGER NOT NULL DEFAULT 128000,
+      safe_context_trimming INTEGER NOT NULL DEFAULT 0,
+      supports_function_calling INTEGER NOT NULL DEFAULT 1,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS alias_routes (
+      id ${PK},
+      alias_id INTEGER NOT NULL REFERENCES model_aliases(id) ON DELETE CASCADE,
+      provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+      upstream_model TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 1,
+      max_context_tokens INTEGER,
+      enabled INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS client_api_keys (
+      id ${PK},
+      label TEXT NOT NULL,
+      key_hash TEXT UNIQUE NOT NULL,
+      key_prefix TEXT NOT NULL,
+      rpm_limit INTEGER,
+      total_requests INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      revoked INTEGER NOT NULL DEFAULT 0,
+      tag TEXT,
+      tag_color TEXT NOT NULL DEFAULT 'cyan',
+      expiry_date TEXT,
+      last_used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS request_logs (
+      id ${PK},
+      client_key_label TEXT,
+      endpoint TEXT NOT NULL,
+      requested_alias TEXT NOT NULL,
+      routed_provider TEXT,
+      routed_model TEXT,
+      protocol_used TEXT,
+      status_code INTEGER NOT NULL,
+      prompt_tokens INTEGER NOT NULL DEFAULT 0,
+      completion_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      has_tool_calls INTEGER NOT NULL DEFAULT 0,
+      fallback_used INTEGER NOT NULL DEFAULT 0,
+      fallback_reason TEXT,
+      latency_ms INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS system_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS webhooks (
+      id ${PK},
+      url TEXT NOT NULL,
+      secret TEXT DEFAULT '',
+      events_json TEXT NOT NULL DEFAULT '["key_cooldown","error_spike","unauthorized_access"]',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_event TEXT,
+      last_triggered_at TEXT,
+      total_triggers INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  if (IS_POSTGRES) {
+    await dbExec(`
+      ALTER TABLE client_api_keys ADD COLUMN IF NOT EXISTS expiry_date TEXT;
+      ALTER TABLE client_api_keys ADD COLUMN IF NOT EXISTS tag TEXT;
+      ALTER TABLE client_api_keys ADD COLUMN IF NOT EXISTS tag_color TEXT NOT NULL DEFAULT 'cyan';
+      ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS events_json TEXT NOT NULL DEFAULT '["key_cooldown","error_spike","unauthorized_access"]';
+      ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS last_event TEXT;
+    `);
+  } else {
+    const cols = await dbAll<{ name: string }>('PRAGMA table_info(client_api_keys)');
+    const colNames = new Set(cols.map((c) => c.name));
+    if (!colNames.has('expiry_date')) {
+      await dbExec('ALTER TABLE client_api_keys ADD COLUMN expiry_date TEXT;');
+    }
+    if (!colNames.has('tag')) {
+      await dbExec('ALTER TABLE client_api_keys ADD COLUMN tag TEXT;');
+    }
+    if (!colNames.has('tag_color')) {
+      await dbExec("ALTER TABLE client_api_keys ADD COLUMN tag_color TEXT NOT NULL DEFAULT 'cyan';");
+    }
+
+    const whCols = await dbAll<{ name: string }>('PRAGMA table_info(webhooks)');
+    const whColNames = new Set(whCols.map((c) => c.name));
+    if (!whColNames.has('events_json')) {
+      await dbExec(
+        "ALTER TABLE webhooks ADD COLUMN events_json TEXT NOT NULL DEFAULT '[\"key_cooldown\",\"error_spike\",\"unauthorized_access\"]';"
+      );
+    }
+    if (!whColNames.has('last_event')) {
+      await dbExec('ALTER TABLE webhooks ADD COLUMN last_event TEXT;');
+    }
+  }
+
+  // Repair accidental dashboard URLs saved as API base_urls
   const dashboardUrlRepairs: Array<[string, string]> = [
     ['platform.openai.com', 'https://api.openai.com/v1'],
     ['console.anthropic.com', 'https://api.anthropic.com/v1'],
     ['console.groq.com', 'https://api.groq.com/openai/v1'],
     ['aistudio.google.com', 'https://generativelanguage.googleapis.com/v1beta'],
   ];
-  const repairStmt = db.prepare('UPDATE providers SET base_url = ? WHERE id = ?');
-  const existingProviders = db.prepare('SELECT id, base_url FROM providers').all() as Array<{
-    id: number;
-    base_url: string;
-  }>;
+  const existingProviders = await dbAll<{ id: number; base_url: string }>(
+    'SELECT id, base_url FROM providers'
+  );
   for (const row of existingProviders) {
     try {
       const host = new URL(row.base_url).hostname.toLowerCase();
       const match = dashboardUrlRepairs.find(([badHost]) => host === badHost);
       if (match) {
-        repairStmt.run(match[1], row.id);
+        await dbRun('UPDATE providers SET base_url = ? WHERE id = ?', match[1], row.id);
       }
     } catch {
       // ignore invalid URLs here
     }
   }
-}
 
-{
   // Startup route repairs & fallback route seeding
   try {
-    const provs = db.prepare('SELECT id, name FROM providers').all() as unknown as Array<{ id: number; name: string }>;
+    const provs = await dbAll<{ id: number; name: string }>('SELECT id, name FROM providers');
     const pMap = new Map(provs.map((p) => [p.name, p.id]));
     const geminiId = pMap.get('Google Gemini (Native)');
     const groqId = pMap.get('Groq');
     const aionId = pMap.get('AionLabs');
 
-    // Fix outdated Groq model name
     if (groqId) {
-      db.prepare("UPDATE alias_routes SET upstream_model = 'qwen/qwen3.8-27b' WHERE provider_id = ? AND upstream_model = 'qwen/qwen3-32b'").run(groqId);
+      await dbRun(
+        "UPDATE alias_routes SET upstream_model = 'qwen/qwen3.8-27b' WHERE provider_id = ? AND upstream_model = 'qwen/qwen3-32b'",
+        groqId
+      );
     }
 
-    // Ensure default master key for instant playground testing
     const testKeyRaw = 'sk-agent-playground-test-key-12345';
     const testKeyHash = crypto.createHash('sha256').update(testKeyRaw, 'utf8').digest('hex');
-    const existingTestKey = db.prepare('SELECT id FROM client_api_keys WHERE key_hash = ?').get(testKeyHash);
+    const existingTestKey = await dbGet<{ id: number }>(
+      'SELECT id FROM client_api_keys WHERE key_hash = ?',
+      testKeyHash
+    );
     if (!existingTestKey) {
-      db.prepare(
-        'INSERT OR REPLACE INTO client_api_keys (id, label, key_hash, key_prefix, rpm_limit, total_requests, total_tokens, revoked, tag, tag_color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(999, 'Playground Master Key', testKeyHash, 'sk-agent-playground-test-key-12345', null, 0, 0, 0, 'Playground', 'amber', new Date().toISOString());
+      await dbRun(
+        'INSERT INTO client_api_keys (label, key_hash, key_prefix, rpm_limit, total_requests, total_tokens, revoked, tag, tag_color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key_hash) DO NOTHING',
+        'Playground Master Key',
+        testKeyHash,
+        'sk-agent-playground-test-key-12345',
+        null,
+        0,
+        0,
+        0,
+        'Playground',
+        'amber',
+        new Date().toISOString()
+      );
     }
 
-    // Ensure agent-smart alias exists
-    const smart = db.prepare("SELECT id FROM model_aliases WHERE alias_name = 'agent-smart'").get();
+    const smart = await dbGet<{ id: number }>(
+      "SELECT id FROM model_aliases WHERE alias_name = 'agent-smart'"
+    );
     if (!smart) {
-      db.prepare(
-        'INSERT INTO model_aliases (alias_name, description, max_context_tokens, safe_context_trimming, supports_function_calling, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      ).run('agent-smart', 'Smart auto-fallback routing across top LLM providers', 128000, 1, 1, 1, new Date().toISOString());
+      await dbRun(
+        'INSERT INTO model_aliases (alias_name, description, max_context_tokens, safe_context_trimming, supports_function_calling, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'agent-smart',
+        'Smart auto-fallback routing across top LLM providers',
+        128000,
+        1,
+        1,
+        1,
+        new Date().toISOString()
+      );
     }
 
-    const ensureRoute = (aliasName: string, provId: number | undefined, modelName: string, prio: number) => {
+    const ensureRoute = async (
+      aliasName: string,
+      provId: number | undefined,
+      modelName: string,
+      prio: number
+    ) => {
       if (!provId) return;
-      const a = db.prepare('SELECT id FROM model_aliases WHERE alias_name = ?').get(aliasName) as { id: number } | undefined;
+      const a = await dbGet<{ id: number }>(
+        'SELECT id FROM model_aliases WHERE alias_name = ?',
+        aliasName
+      );
       if (!a) return;
-      const existing = db.prepare('SELECT id FROM alias_routes WHERE alias_id = ? AND provider_id = ?').get(a.id, provId);
+      const existing = await dbGet<{ id: number }>(
+        'SELECT id FROM alias_routes WHERE alias_id = ? AND provider_id = ?',
+        a.id,
+        provId
+      );
       if (!existing) {
-        db.prepare(
-          'INSERT INTO alias_routes (alias_id, provider_id, upstream_model, priority, max_context_tokens, enabled) VALUES (?, ?, ?, ?, ?, ?)'
-        ).run(a.id, provId, modelName, prio, 128000, 1);
+        await dbRun(
+          'INSERT INTO alias_routes (alias_id, provider_id, upstream_model, priority, max_context_tokens, enabled) VALUES (?, ?, ?, ?, ?, ?)',
+          a.id,
+          provId,
+          modelName,
+          prio,
+          128000,
+          1
+        );
       }
     };
 
     if (geminiId) {
-      ensureRoute('agent-secend', geminiId, 'gemini-2.5-flash', 2);
-      ensureRoute('agent-fast', geminiId, 'gemini-2.5-flash', 2);
-      ensureRoute('agent-smart', geminiId, 'gemini-2.5-flash', 1);
-      ensureRoute('agent-thard', geminiId, 'gemini-2.5-flash', 1);
+      await ensureRoute('agent-secend', geminiId, 'gemini-2.5-flash', 2);
+      await ensureRoute('agent-fast', geminiId, 'gemini-2.5-flash', 2);
+      await ensureRoute('agent-smart', geminiId, 'gemini-2.5-flash', 1);
+      await ensureRoute('agent-thard', geminiId, 'gemini-2.5-flash', 1);
     }
     if (groqId) {
-      ensureRoute('agent-secend', groqId, 'qwen/qwen3.8-27b', 3);
-      ensureRoute('agent-smart', groqId, 'qwen/qwen3.8-27b', 2);
-      ensureRoute('agent-thard', groqId, 'qwen/qwen3.8-27b', 2);
+      await ensureRoute('agent-secend', groqId, 'qwen/qwen3.8-27b', 3);
+      await ensureRoute('agent-smart', groqId, 'qwen/qwen3.8-27b', 2);
+      await ensureRoute('agent-thard', groqId, 'qwen/qwen3.8-27b', 2);
     }
     if (aionId) {
-      ensureRoute('agent-secend', aionId, 'aion-labs/aion-2.0', 4);
-      ensureRoute('agent-fast', aionId, 'aion-labs/aion-2.0', 3);
-      ensureRoute('agent-smart', aionId, 'aion-labs/aion-2.0', 3);
-      ensureRoute('agent-thard', aionId, 'aion-labs/aion-2.0', 3);
+      await ensureRoute('agent-secend', aionId, 'aion-labs/aion-2.0', 4);
+      await ensureRoute('agent-fast', aionId, 'aion-labs/aion-2.0', 3);
+      await ensureRoute('agent-smart', aionId, 'aion-labs/aion-2.0', 3);
+      await ensureRoute('agent-thard', aionId, 'aion-labs/aion-2.0', 3);
     }
   } catch (err) {
     console.error('Startup route repair error:', err);
   }
-}
 
-if (!SESSION_SECRET) {
-  const existingSecret = db
-    .prepare("SELECT value FROM system_settings WHERE key = 'session_secret'")
-    .get() as { value: string } | undefined;
-  if (existingSecret?.value) {
-    SESSION_SECRET = existingSecret.value;
-  } else {
-    SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-    db.prepare('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)').run(
-      'session_secret',
-      SESSION_SECRET
+  if (!SESSION_SECRET) {
+    const existingSecret = await dbGet<{ value: string }>(
+      "SELECT value FROM system_settings WHERE key = 'session_secret'"
     );
+    if (existingSecret?.value) {
+      SESSION_SECRET = existingSecret.value;
+    } else {
+      SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+      await dbRun(
+        'INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
+        'session_secret',
+        SESSION_SECRET
+      );
+    }
   }
 }
 
@@ -1692,10 +1915,11 @@ interface RouteRow {
 const rrCursors = new Map<number, number>();
 const rpmWindows = new Map<number, number[]>();
 
-function selectAvailableKeysOrdered(providerId: number): ProviderKeyRow[] {
-  const keys = db
-    .prepare('SELECT * FROM provider_keys WHERE provider_id = ? AND enabled = 1 ORDER BY id ASC')
-    .all(providerId) as unknown as ProviderKeyRow[];
+async function selectAvailableKeysOrdered(providerId: number): Promise<ProviderKeyRow[]> {
+  const keys = await dbAll<ProviderKeyRow>(
+    'SELECT * FROM provider_keys WHERE provider_id = ? AND enabled = 1 ORDER BY id ASC',
+    providerId
+  );
   const nowMs = Date.now();
   const eligible = keys.filter(
     (k) => !k.cooldown_until || Date.parse(k.cooldown_until) <= nowMs
@@ -1706,27 +1930,60 @@ function selectAvailableKeysOrdered(providerId: number): ProviderKeyRow[] {
   return [...eligible.slice(cursor), ...eligible.slice(0, cursor)];
 }
 
-function markKeyCooldown(keyId: number, retryAfterHeader: string | null): void {
+async function markKeyCooldown(
+  keyId: number,
+  retryAfterHeader: string | null,
+  reason = 'HTTP 429 rate limit'
+): Promise<void> {
   let secs = KEY_COOLDOWN_SECONDS;
   if (retryAfterHeader) {
     const parsed = Number.parseFloat(retryAfterHeader);
     if (!Number.isNaN(parsed)) secs = Math.max(5, Math.min(600, Math.round(parsed)));
   }
   const until = new Date(Date.now() + secs * 1000).toISOString();
-  db.prepare(
-    'UPDATE provider_keys SET cooldown_until = ?, total_errors = total_errors + 1 WHERE id = ?'
-  ).run(until, keyId);
+  await dbRun(
+    'UPDATE provider_keys SET cooldown_until = ?, total_errors = total_errors + 1 WHERE id = ?',
+    until,
+    keyId
+  );
+
+  try {
+    const info = await dbGet<{ label: string; api_key: string; provider_name: string }>(
+      `SELECT pk.label, pk.api_key, p.name AS provider_name
+       FROM provider_keys pk
+       JOIN providers p ON p.id = pk.provider_id
+       WHERE pk.id = ?`,
+      keyId
+    );
+    if (info) {
+      void dispatchWebhookEvent('key_cooldown', {
+        provider: info.provider_name,
+        key_id: keyId,
+        key_label: info.label,
+        key_masked: maskSecret(info.api_key),
+        cooldown_seconds: secs,
+        cooldown_until: until,
+        reason,
+      });
+    }
+  } catch (err) {
+    console.error('Failed to trigger key_cooldown webhook:', err);
+  }
 }
 
-function recordKeyResult(keyId: number, success: boolean): void {
+async function recordKeyResult(keyId: number, success: boolean): Promise<void> {
   if (success) {
-    db.prepare(
-      'UPDATE provider_keys SET total_requests = total_requests + 1, last_used_at = ? WHERE id = ?'
-    ).run(nowIso(), keyId);
+    await dbRun(
+      'UPDATE provider_keys SET total_requests = total_requests + 1, last_used_at = ? WHERE id = ?',
+      nowIso(),
+      keyId
+    );
   } else {
-    db.prepare(
-      'UPDATE provider_keys SET total_requests = total_requests + 1, total_errors = total_errors + 1, last_used_at = ? WHERE id = ?'
-    ).run(nowIso(), keyId);
+    await dbRun(
+      'UPDATE provider_keys SET total_requests = total_requests + 1, total_errors = total_errors + 1, last_used_at = ? WHERE id = ?',
+      nowIso(),
+      keyId
+    );
   }
 }
 
@@ -1828,12 +2085,12 @@ function cleanErrorMessage(raw: string): string {
   return trimmed.replace(/\s+/g, ' ').slice(0, 300);
 }
 
-function findEmergencyFallbackCandidate(excludedProviderIds: Set<number>): {
+async function findEmergencyFallbackCandidate(excludedProviderIds: Set<number>): Promise<{
   provider: ProviderRow;
   key: string;
   keyId: number | null;
   upstreamModel: string;
-} | null {
+} | null> {
   const preferred = [
     { name: 'Google Gemini (Native)', model: 'gemini-2.5-flash' },
     { name: 'Groq', model: 'qwen/qwen3.8-27b' },
@@ -1841,12 +2098,13 @@ function findEmergencyFallbackCandidate(excludedProviderIds: Set<number>): {
   ];
 
   for (const pref of preferred) {
-    const prov = db
-      .prepare('SELECT * FROM providers WHERE name = ? AND enabled = 1')
-      .get(pref.name) as unknown as ProviderRow | undefined;
+    const prov = await dbGet<ProviderRow>(
+      'SELECT * FROM providers WHERE name = ? AND enabled = 1',
+      pref.name
+    );
     if (!prov || excludedProviderIds.has(prov.id)) continue;
 
-    const keys = selectAvailableKeysOrdered(prov.id);
+    const keys = await selectAvailableKeysOrdered(prov.id);
     if (keys.length > 0) {
       return {
         provider: prov,
@@ -1886,9 +2144,10 @@ async function executeChatCompletion(
   const requestedModel = String(openaiPayload.model || '').trim();
   if (!requestedModel) throw new RoutingError(400, "Missing 'model' field in request");
 
-  const alias = db
-    .prepare('SELECT * FROM model_aliases WHERE alias_name = ? AND enabled = 1')
-    .get(requestedModel) as unknown as AliasRow | undefined;
+  const alias = await dbGet<AliasRow>(
+    'SELECT * FROM model_aliases WHERE alias_name = ? AND enabled = 1',
+    requestedModel
+  );
   if (!alias) {
     throw new RoutingError(
       404,
@@ -1896,17 +2155,7 @@ async function executeChatCompletion(
     );
   }
 
-  const rawRoutes = db
-    .prepare(
-      `SELECT r.*, p.id as p_id, p.name as p_name, p.base_url as p_base_url,
-              p.protocol as p_protocol, p.sanitize_tool_schema as p_sanitize,
-              p.default_headers_json as p_headers, p.enabled as p_enabled
-       FROM alias_routes r
-       JOIN providers p ON p.id = r.provider_id
-       WHERE r.alias_id = ? AND r.enabled = 1 AND p.enabled = 1
-       ORDER BY r.priority ASC, r.id ASC`
-    )
-    .all(alias.id) as unknown as Array<
+  const rawRoutes = await dbAll<
     RouteRow & {
       p_id: number;
       p_name: string;
@@ -1916,7 +2165,16 @@ async function executeChatCompletion(
       p_headers: string;
       p_enabled: number;
     }
-  >;
+  >(
+    `SELECT r.*, p.id as p_id, p.name as p_name, p.base_url as p_base_url,
+            p.protocol as p_protocol, p.sanitize_tool_schema as p_sanitize,
+            p.default_headers_json as p_headers, p.enabled as p_enabled
+     FROM alias_routes r
+     JOIN providers p ON p.id = r.provider_id
+     WHERE r.alias_id = ? AND r.enabled = 1 AND p.enabled = 1
+     ORDER BY r.priority ASC, r.id ASC`,
+    alias.id
+  );
 
   if (rawRoutes.length === 0) {
     throw new RoutingError(
@@ -1989,7 +2247,7 @@ async function executeChatCompletion(
       created_at: '',
     };
 
-    const keys = selectAvailableKeysOrdered(provider.id);
+    const keys = await selectAvailableKeysOrdered(provider.id);
     let keyAttempts: Array<{ id: number | null; apiKey: string }>;
     if (keys.length === 0) {
       if (
@@ -2028,7 +2286,7 @@ async function executeChatCompletion(
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
       } catch (err) {
-        if (keyId !== null) recordKeyResult(keyId, false);
+        if (keyId !== null) await recordKeyResult(keyId, false);
         fallbackReasons.push(`${provider.name} network error: ${(err as Error).message}`);
         lastError = (err as Error).message;
         lastStatus = 502;
@@ -2037,7 +2295,7 @@ async function executeChatCompletion(
 
       if (resp.status === 429) {
         const errText = (await resp.text()).slice(0, 400);
-        if (keyId !== null) markKeyCooldown(keyId, resp.headers.get('retry-after'));
+        if (keyId !== null) await markKeyCooldown(keyId, resp.headers.get('retry-after'), 'HTTP 429 rate limit');
         fallbackReasons.push(`${provider.name} HTTP 429 rate limit`);
         lastError = cleanErrorMessage(errText);
         lastStatus = 429;
@@ -2049,8 +2307,8 @@ async function executeChatCompletion(
         const errText = (await resp.text()).slice(0, 600);
         const cleanMsg = cleanErrorMessage(errText);
         if (keyId !== null) {
-          recordKeyResult(keyId, false);
-          markKeyCooldown(keyId, '900');
+          await recordKeyResult(keyId, false);
+          await markKeyCooldown(keyId, '900', `HTTP 402 (${cleanMsg.slice(0, 120)})`);
         }
         fallbackReasons.push(`${provider.name} HTTP 402 (${cleanMsg})`);
         lastError = `${provider.name}: ${cleanMsg}`;
@@ -2062,7 +2320,7 @@ async function executeChatCompletion(
       if (resp.status === 404) {
         const errText = (await resp.text()).slice(0, 600);
         const cleanMsg = cleanErrorMessage(errText);
-        if (keyId !== null) recordKeyResult(keyId, false);
+        if (keyId !== null) await recordKeyResult(keyId, false);
         fallbackReasons.push(`${provider.name}/${route.upstream_model} HTTP 404 (${cleanMsg})`);
         lastError = `${provider.name}/${route.upstream_model}: ${cleanMsg}`;
         lastStatus = 404;
@@ -2074,8 +2332,8 @@ async function executeChatCompletion(
         const errText = (await resp.text()).slice(0, 600);
         const cleanMsg = cleanErrorMessage(errText);
         if (keyId !== null) {
-          recordKeyResult(keyId, false);
-          markKeyCooldown(keyId, '600');
+          await recordKeyResult(keyId, false);
+          await markKeyCooldown(keyId, '600', `HTTP ${resp.status} (${cleanMsg.slice(0, 120)})`);
         }
         fallbackReasons.push(`${provider.name} HTTP ${resp.status} (${cleanMsg})`);
         lastError = `${provider.name}: ${cleanMsg}`;
@@ -2087,7 +2345,7 @@ async function executeChatCompletion(
       if (resp.status === 413 || resp.status >= 500) {
         const errText = (await resp.text()).slice(0, 400);
         const cleanMsg = cleanErrorMessage(errText);
-        if (keyId !== null) recordKeyResult(keyId, false);
+        if (keyId !== null) await recordKeyResult(keyId, false);
         fallbackReasons.push(`${provider.name}/${route.upstream_model} HTTP ${resp.status}`);
         lastError = `${provider.name}: ${cleanMsg}`;
         lastStatus = resp.status;
@@ -2098,7 +2356,7 @@ async function executeChatCompletion(
       if (!resp.ok) {
         const errText = (await resp.text()).slice(0, 500);
         const cleanMsg = cleanErrorMessage(errText);
-        if (keyId !== null) recordKeyResult(keyId, false);
+        if (keyId !== null) await recordKeyResult(keyId, false);
         fallbackReasons.push(`${provider.name}/${route.upstream_model} HTTP ${resp.status} (${cleanMsg})`);
         lastError = `${provider.name}: ${cleanMsg}`;
         lastStatus = resp.status;
@@ -2106,7 +2364,7 @@ async function executeChatCompletion(
         break;
       }
 
-      if (keyId !== null) recordKeyResult(keyId, true);
+      if (keyId !== null) await recordKeyResult(keyId, true);
 
       if (!stream) {
         const rawJson = (await resp.json()) as Record<string, unknown>;
@@ -2159,7 +2417,7 @@ async function executeChatCompletion(
 
   // If all alias candidate routes failed (or no candidate routes), try emergency failover to any healthy provider
   const triedProviderIds = new Set(candidates.map((c) => c.route.p_id));
-  const emergency = findEmergencyFallbackCandidate(triedProviderIds);
+  const emergency = await findEmergencyFallbackCandidate(triedProviderIds);
   if (emergency) {
     try {
       const emergencySpec = prepareUpstreamRequest(
@@ -2177,7 +2435,7 @@ async function executeChatCompletion(
       });
 
       if (resp.ok) {
-        if (emergency.keyId !== null) recordKeyResult(emergency.keyId, true);
+        if (emergency.keyId !== null) await recordKeyResult(emergency.keyId, true);
         const emergReason = `${fallbackReasons.join(' | ')} -> Emergency failover to ${emergency.provider.name}/${emergency.upstreamModel}`;
         if (!stream) {
           const rawJson = (await resp.json()) as Record<string, unknown>;
@@ -2252,7 +2510,7 @@ async function parseUpstreamJson(resp: globalThis.Response, expectedHint: string
 
 async function fetchProviderModels(provider: ProviderRow): Promise<string[]> {
   const baseUrl = validateUpstreamBaseUrl(provider.base_url);
-  const keys = selectAvailableKeysOrdered(provider.id);
+  const keys = await selectAvailableKeysOrdered(provider.id);
   const apiKey = keys[0]?.api_key || '';
   let extraHeaders: Record<string, string> = {};
   try {
@@ -2391,23 +2649,43 @@ function parseOptionalExpiry(raw: unknown): string | null {
   return new Date(ms).toISOString();
 }
 
-function authenticateClientKey(req: Request, res: Response): ClientKeyRow | null {
+function getClientIp(req: Request): string {
+  const fwd = req.header('x-forwarded-for');
+  if (fwd) return fwd.split(',')[0].trim();
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+async function authenticateClientKey(req: Request, res: Response): Promise<ClientKeyRow | null> {
   const raw = extractBearer(req);
   if (!raw) {
+    void dispatchWebhookEvent('unauthorized_access', {
+      scope: 'gateway_api',
+      endpoint: req.path,
+      client_ip: getClientIp(req),
+      reason: 'Missing API key',
+    });
     res.status(401).json({
       detail: 'Missing API key. Pass Authorization: Bearer sk-agent-... or x-api-key header.',
     });
     return null;
   }
-  const key = db
-    .prepare('SELECT * FROM client_api_keys WHERE key_hash = ?')
-    .get(hashClientKey(raw)) as unknown as ClientKeyRow | undefined;
+  const key = await dbGet<ClientKeyRow>(
+    'SELECT * FROM client_api_keys WHERE key_hash = ?',
+    hashClientKey(raw)
+  );
   if (key && key.expiry_date) {
     const expMs = Date.parse(key.expiry_date);
     if (!Number.isNaN(expMs) && expMs <= Date.now()) {
       if (key.revoked !== 1) {
-        db.prepare('UPDATE client_api_keys SET revoked = 1 WHERE id = ?').run(key.id);
+        await dbRun('UPDATE client_api_keys SET revoked = 1 WHERE id = ?', key.id);
       }
+      void dispatchWebhookEvent('unauthorized_access', {
+        scope: 'gateway_api',
+        endpoint: req.path,
+        client_ip: getClientIp(req),
+        key_prefix: key.key_prefix,
+        reason: 'Expired client API key',
+      });
       res.status(401).json({
         detail: 'Client API key has expired and was automatically revoked.',
       });
@@ -2415,6 +2693,13 @@ function authenticateClientKey(req: Request, res: Response): ClientKeyRow | null
     }
   }
   if (!key || key.revoked === 1) {
+    void dispatchWebhookEvent('unauthorized_access', {
+      scope: 'gateway_api',
+      endpoint: req.path,
+      client_ip: getClientIp(req),
+      key_prefix: raw.length > 10 ? `${raw.slice(0, 10)}...` : 'invalid',
+      reason: key ? 'Revoked client API key' : 'Invalid client API key',
+    });
     res.status(401).json({ detail: 'Invalid or revoked client API key.' });
     return null;
   }
@@ -2432,7 +2717,7 @@ function authenticateClientKey(req: Request, res: Response): ClientKeyRow | null
   return key;
 }
 
-function recordTelemetry(params: {
+async function recordTelemetry(params: {
   clientKeyId: number | null;
   clientKeyLabel: string | null;
   endpoint: string;
@@ -2448,100 +2733,231 @@ function recordTelemetry(params: {
   fallbackReason: string | null;
   latencyMs: number;
   errorMessage?: string | null;
-}) {
-  const totalTokens = params.promptTokens + params.completionTokens;
-  if (params.clientKeyId !== null) {
-    db.prepare(
-      'UPDATE client_api_keys SET total_requests = total_requests + 1, total_tokens = total_tokens + ?, last_used_at = ? WHERE id = ?'
-    ).run(totalTokens, nowIso(), params.clientKeyId);
-  }
-  db.prepare(
-    `INSERT INTO request_logs (
-      client_key_label, endpoint, requested_alias, routed_provider, routed_model,
-      protocol_used, status_code, prompt_tokens, completion_tokens, total_tokens,
-      has_tool_calls, fallback_used, fallback_reason, latency_ms, error_message, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    params.clientKeyLabel,
-    params.endpoint,
-    params.requestedAlias,
-    params.routedProvider,
-    params.routedModel,
-    params.protocolUsed,
-    params.statusCode,
-    params.promptTokens,
-    params.completionTokens,
-    totalTokens,
-    params.hasToolCalls ? 1 : 0,
-    params.fallbackUsed ? 1 : 0,
-    params.fallbackReason ? params.fallbackReason.slice(0, 250) : null,
-    params.latencyMs,
-    params.errorMessage ? params.errorMessage.slice(0, 1000) : null,
-    nowIso()
-  );
-  if (params.routedProvider) {
-    checkAndFireWebhookAlerts(params.routedProvider);
+}): Promise<void> {
+  try {
+    const totalTokens = params.promptTokens + params.completionTokens;
+    if (params.clientKeyId !== null) {
+      await dbRun(
+        'UPDATE client_api_keys SET total_requests = total_requests + 1, total_tokens = total_tokens + ?, last_used_at = ? WHERE id = ?',
+        totalTokens,
+        nowIso(),
+        params.clientKeyId
+      );
+    }
+    await dbRun(
+      `INSERT INTO request_logs (
+        client_key_label, endpoint, requested_alias, routed_provider, routed_model,
+        protocol_used, status_code, prompt_tokens, completion_tokens, total_tokens,
+        has_tool_calls, fallback_used, fallback_reason, latency_ms, error_message, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params.clientKeyLabel,
+      params.endpoint,
+      params.requestedAlias,
+      params.routedProvider,
+      params.routedModel,
+      params.protocolUsed,
+      params.statusCode,
+      params.promptTokens,
+      params.completionTokens,
+      totalTokens,
+      params.hasToolCalls ? 1 : 0,
+      params.fallbackUsed ? 1 : 0,
+      params.fallbackReason ? params.fallbackReason.slice(0, 250) : null,
+      params.latencyMs,
+      params.errorMessage ? params.errorMessage.slice(0, 1000) : null,
+      nowIso()
+    );
+    if (params.routedProvider) {
+      await checkAndFireWebhookAlerts(params.routedProvider);
+    }
+  } catch (err) {
+    console.error('Telemetry recording error:', err);
   }
 }
 
-function checkAndFireWebhookAlerts(providerName: string) {
+type WebhookEventType = 'key_cooldown' | 'error_spike' | 'unauthorized_access';
+
+const VALID_WEBHOOK_EVENTS: WebhookEventType[] = [
+  'key_cooldown',
+  'error_spike',
+  'unauthorized_access',
+];
+
+const webhookThrottleMap = new Map<string, number>();
+
+function isBlockedPrivateOrLoopbackHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '::' ||
+    BLOCKED_HOSTS.has(host)
+  ) {
+    return true;
+  }
+  if (
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    host.startsWith('fc') ||
+    host.startsWith('fd') ||
+    host.startsWith('fe80:')
+  ) {
+    return true;
+  }
+  const m172 = /^172\.(\d{1,3})\./.exec(host);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+function validateWebhookUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('Webhook URL is required.');
+  }
+  let parsed: URL;
   try {
-    const stats = db
-      .prepare(
-        `SELECT COUNT(*) AS total, SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END) AS errors
-         FROM request_logs WHERE routed_provider = ?`
-      )
-      .get(providerName) as { total: number; errors: number } | undefined;
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid webhook URL format.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Webhook URL must start with http:// or https://');
+  }
+  if (isBlockedPrivateOrLoopbackHost(parsed.hostname)) {
+    throw new Error('Webhook URL cannot target loopback, private, or link-local metadata hosts.');
+  }
+  return parsed.toString();
+}
 
-    if (!stats || stats.total < 5) return;
-    const errorRate = (stats.errors / stats.total) * 100;
-    if (errorRate > 15) {
-      const webhooks = db.prepare('SELECT * FROM webhooks WHERE enabled = 1').all() as Array<{
-        id: number;
-        url: string;
-        secret: string | null;
-        last_triggered_at: string | null;
-      }>;
+function parseWebhookEvents(rawJson: string | null | undefined): WebhookEventType[] {
+  if (!rawJson) return [...VALID_WEBHOOK_EVENTS];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (Array.isArray(parsed)) {
+      const valid = parsed.filter((ev): ev is WebhookEventType =>
+        VALID_WEBHOOK_EVENTS.includes(ev as WebhookEventType)
+      );
+      if (valid.length > 0) return Array.from(new Set(valid));
+    }
+  } catch {
+    /* ignore malformed json */
+  }
+  return [...VALID_WEBHOOK_EVENTS];
+}
 
-      const nowMs = Date.now();
-      for (const wh of webhooks) {
-        if (wh.last_triggered_at && nowMs - Date.parse(wh.last_triggered_at) < 600000) {
-          continue;
-        }
+function normalizeWebhookEventsInput(input: unknown): WebhookEventType[] {
+  if (!Array.isArray(input) || input.length === 0) {
+    return [...VALID_WEBHOOK_EVENTS];
+  }
+  const valid = input.filter((ev): ev is WebhookEventType =>
+    VALID_WEBHOOK_EVENTS.includes(String(ev) as WebhookEventType)
+  );
+  if (valid.length === 0) {
+    throw new Error('Select at least one valid webhook event type.');
+  }
+  return Array.from(new Set(valid));
+}
 
-        const payload = {
-          event: 'provider_high_error_rate',
-          provider: providerName,
-          error_rate: Number(errorRate.toFixed(2)),
-          total_requests: stats.total,
-          total_errors: stats.errors,
-          timestamp: new Date().toISOString(),
-        };
+async function dispatchWebhookEvent(
+  eventType: WebhookEventType,
+  payloadData: Record<string, unknown>
+): Promise<void> {
+  try {
+    const webhooks = await dbAll<{
+      id: number;
+      url: string;
+      secret: string | null;
+      events_json: string | null;
+    }>('SELECT id, url, secret, events_json FROM webhooks WHERE enabled = 1');
 
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (wh.secret) {
-          const sig = crypto
-            .createHmac('sha256', wh.secret)
-            .update(JSON.stringify(payload))
-            .digest('hex');
-          headers['X-NexusGate-Signature'] = `sha256=${sig}`;
-        }
+    if (webhooks.length === 0) return;
 
-        fetch(wh.url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(8000),
-        })
-          .then(() => {
-            db.prepare(
-              'UPDATE webhooks SET last_triggered_at = ?, total_triggers = total_triggers + 1 WHERE id = ?'
-            ).run(nowIso(), wh.id);
-          })
-          .catch((err) => {
-            console.error(`Failed to deliver webhook to ${wh.url}:`, err);
-          });
+    const nowMs = Date.now();
+    const cooldownMs = eventType === 'error_spike' ? 300000 : 60000;
+
+    for (const wh of webhooks) {
+      const subscribed = parseWebhookEvents(wh.events_json);
+      if (!subscribed.includes(eventType)) continue;
+
+      let safeUrl: string;
+      try {
+        safeUrl = validateWebhookUrl(wh.url);
+      } catch {
+        continue;
       }
+
+      const throttleKey = `${wh.id}:${eventType}`;
+      const lastSent = webhookThrottleMap.get(throttleKey) ?? 0;
+      if (nowMs - lastSent < cooldownMs) {
+        continue;
+      }
+      webhookThrottleMap.set(throttleKey, nowMs);
+
+      const payload = {
+        event: eventType,
+        ...payloadData,
+        timestamp: new Date().toISOString(),
+      };
+      const bodyStr = JSON.stringify(payload);
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-NexusGate-Event': eventType,
+      };
+      if (wh.secret) {
+        const sig = crypto.createHmac('sha256', wh.secret).update(bodyStr).digest('hex');
+        headers['X-NexusGate-Signature'] = `sha256=${sig}`;
+      }
+
+      fetch(safeUrl, {
+        method: 'POST',
+        headers,
+        body: bodyStr,
+        signal: AbortSignal.timeout(8000),
+      })
+        .then(async () => {
+          await dbRun(
+            'UPDATE webhooks SET last_triggered_at = ?, last_event = ?, total_triggers = total_triggers + 1 WHERE id = ?',
+            nowIso(),
+            eventType,
+            wh.id
+          );
+        })
+        .catch((err) => {
+          console.error(`Failed to deliver ${eventType} webhook to ${safeUrl}:`, err);
+        });
+    }
+  } catch (err) {
+    console.error('Webhook dispatch error:', err);
+  }
+}
+
+async function checkAndFireWebhookAlerts(providerName: string): Promise<void> {
+  try {
+    const stats = await dbGet<{ total: number | string; errors: number | string }>(
+      `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS errors
+       FROM request_logs WHERE routed_provider = ?`,
+      providerName
+    );
+
+    const total = Number(stats?.total || 0);
+    const errors = Number(stats?.errors || 0);
+    if (total < 5) return;
+    const errorRate = (errors / total) * 100;
+    if (errorRate > 15) {
+      void dispatchWebhookEvent('error_spike', {
+        provider: providerName,
+        error_rate: Number(errorRate.toFixed(2)),
+        total_requests: total,
+        total_errors: errors,
+      });
     }
   } catch (err) {
     console.error('Webhook alert check error:', err);
@@ -2552,10 +2968,13 @@ function checkAndFireWebhookAlerts(providerName: string) {
 // Health & Direct Admin Template Route
 // ---------------------------------------------------------------------------
 
-app.get('/health', (_req, res) => {
-  db.prepare('SELECT 1').get();
-  res.json({ status: 'ok', database: 'connected', engine: 'sqlite', version: '1.0.0' });
-});
+app.get(
+  '/health',
+  asyncHandler(async (_req, res) => {
+    await dbGet('SELECT 1');
+    res.json({ status: 'ok', database: 'connected', engine: dbEngine, version: '1.0.0' });
+  })
+);
 
 app.get('/dashboard', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -2573,68 +2992,90 @@ app.use('/admin/api', (req, res, next) => {
 // Admin Auth Endpoints
 // ---------------------------------------------------------------------------
 
-app.get('/admin/api/auth/status', (req, res) => {
-  const envPw = (process.env.ADMIN_PASSWORD || '').trim();
-  let configured = Boolean(envPw);
-  let source = configured ? 'env' : 'unclaimed';
-  if (!configured) {
-    const row = db
-      .prepare("SELECT value FROM system_settings WHERE key = 'admin_password_hash'")
-      .get() as { value: string } | undefined;
-    if (row) {
-      configured = true;
-      source = 'database';
+app.get(
+  '/admin/api/auth/status',
+  asyncHandler(async (req, res) => {
+    const envPw = (process.env.ADMIN_PASSWORD || '').trim();
+    let configured = Boolean(envPw);
+    let source = configured ? 'env' : 'unclaimed';
+    if (!configured) {
+      const row = await dbGet<{ value: string }>(
+        "SELECT value FROM system_settings WHERE key = 'admin_password_hash'"
+      );
+      if (row) {
+        configured = true;
+        source = 'database';
+      }
     }
-  }
-  const token = extractBearer(req);
-  res.json({
-    configured,
-    authenticated: Boolean(token && verifyAdminToken(token)),
-    source,
-  });
-});
+    const token = extractBearer(req);
+    res.json({
+      configured,
+      authenticated: Boolean(token && verifyAdminToken(token)),
+      source,
+    });
+  })
+);
 
-app.post('/admin/api/auth/setup', (req, res) => {
-  if ((process.env.ADMIN_PASSWORD || '').trim()) {
-    return res.status(403).json({ detail: 'ADMIN_PASSWORD is set via environment variables.' });
-  }
-  const existing = db
-    .prepare("SELECT value FROM system_settings WHERE key = 'admin_password_hash'")
-    .get();
-  if (existing) {
-    return res.status(403).json({ detail: 'Admin password is already configured.' });
-  }
-  const password = String(req.body?.password || '');
-  if (password.length < 6) {
-    return res.status(400).json({ detail: 'Admin password must be at least 6 characters.' });
-  }
-  db.prepare('INSERT INTO system_settings (key, value) VALUES (?, ?)').run(
-    'admin_password_hash',
-    hashAdminPassword(password)
-  );
-  res.json({ token: issueAdminToken(), configured: true });
-});
+app.post(
+  '/admin/api/auth/setup',
+  asyncHandler(async (req, res) => {
+    if ((process.env.ADMIN_PASSWORD || '').trim()) {
+      return res.status(403).json({ detail: 'ADMIN_PASSWORD is set via environment variables.' });
+    }
+    const existing = await dbGet<{ value: string }>(
+      "SELECT value FROM system_settings WHERE key = 'admin_password_hash'"
+    );
+    if (existing) {
+      return res.status(403).json({ detail: 'Admin password is already configured.' });
+    }
+    const password = String(req.body?.password || '');
+    if (password.length < 6) {
+      return res.status(400).json({ detail: 'Admin password must be at least 6 characters.' });
+    }
+    await dbRun(
+      'INSERT INTO system_settings (key, value) VALUES (?, ?)',
+      'admin_password_hash',
+      hashAdminPassword(password)
+    );
+    res.json({ token: issueAdminToken(), configured: true });
+  })
+);
 
-app.post('/admin/api/auth/login', (req, res) => {
-  const password = String(req.body?.password || '');
-  const envPw = (process.env.ADMIN_PASSWORD || '').trim();
-  if (envPw) {
-    if (!compareConstantTime(password, envPw)) {
+app.post(
+  '/admin/api/auth/login',
+  asyncHandler(async (req, res) => {
+    const password = String(req.body?.password || '');
+    const envPw = (process.env.ADMIN_PASSWORD || '').trim();
+    if (envPw) {
+      if (!compareConstantTime(password, envPw)) {
+        void dispatchWebhookEvent('unauthorized_access', {
+          scope: 'admin_login',
+          endpoint: '/admin/api/auth/login',
+          client_ip: getClientIp(req),
+          reason: 'Invalid admin password attempt',
+        });
+        return res.status(401).json({ detail: 'Invalid admin password.' });
+      }
+      return res.json({ token: issueAdminToken() });
+    }
+    const row = await dbGet<{ value: string }>(
+      "SELECT value FROM system_settings WHERE key = 'admin_password_hash'"
+    );
+    if (!row) {
+      return res.status(400).json({ detail: 'Admin password not yet configured.' });
+    }
+    if (!verifyAdminPasswordHash(password, row.value)) {
+      void dispatchWebhookEvent('unauthorized_access', {
+        scope: 'admin_login',
+        endpoint: '/admin/api/auth/login',
+        client_ip: getClientIp(req),
+        reason: 'Invalid admin password attempt',
+      });
       return res.status(401).json({ detail: 'Invalid admin password.' });
     }
-    return res.json({ token: issueAdminToken() });
-  }
-  const row = db
-    .prepare("SELECT value FROM system_settings WHERE key = 'admin_password_hash'")
-    .get() as { value: string } | undefined;
-  if (!row) {
-    return res.status(400).json({ detail: 'Admin password not yet configured.' });
-  }
-  if (!verifyAdminPasswordHash(password, row.value)) {
-    return res.status(401).json({ detail: 'Invalid admin password.' });
-  }
-  res.json({ token: issueAdminToken() });
-});
+    res.json({ token: issueAdminToken() });
+  })
+);
 
 // ---------------------------------------------------------------------------
 // Admin API: Providers & Key Pool
@@ -2647,28 +3088,39 @@ interface ProviderUsageStats {
   error_rate: number;
 }
 
-function getProviderUsageStatsMap(providerName?: string): Record<string, ProviderUsageStats> {
-  const sql = providerName
-    ? `SELECT routed_provider,
-              COUNT(*) AS total_requests,
-              COALESCE(SUM(total_tokens), 0) AS total_tokens,
-              COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS error_count
-       FROM request_logs
-       WHERE routed_provider = ?
-       GROUP BY routed_provider`
-    : `SELECT routed_provider,
-              COUNT(*) AS total_requests,
-              COALESCE(SUM(total_tokens), 0) AS total_tokens,
-              COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS error_count
-       FROM request_logs
-       WHERE routed_provider IS NOT NULL
-       GROUP BY routed_provider`;
-  const rows = (providerName ? db.prepare(sql).all(providerName) : db.prepare(sql).all()) as Array<{
-    routed_provider: string;
-    total_requests: number;
-    total_tokens: number;
-    error_count: number;
-  }>;
+async function getProviderUsageStatsMap(
+  providerName?: string
+): Promise<Record<string, ProviderUsageStats>> {
+  const rows = providerName
+    ? await dbAll<{
+        routed_provider: string;
+        total_requests: number | string;
+        total_tokens: number | string;
+        error_count: number | string;
+      }>(
+        `SELECT routed_provider,
+                COUNT(*) AS total_requests,
+                COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS error_count
+         FROM request_logs
+         WHERE routed_provider = ?
+         GROUP BY routed_provider`,
+        providerName
+      )
+    : await dbAll<{
+        routed_provider: string;
+        total_requests: number | string;
+        total_tokens: number | string;
+        error_count: number | string;
+      }>(
+        `SELECT routed_provider,
+                COUNT(*) AS total_requests,
+                COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS error_count
+         FROM request_logs
+         WHERE routed_provider IS NOT NULL
+         GROUP BY routed_provider`
+      );
   const map: Record<string, ProviderUsageStats> = {};
   for (const row of rows) {
     if (!row.routed_provider) continue;
@@ -2686,10 +3138,11 @@ function getProviderUsageStatsMap(providerName?: string): Record<string, Provide
   return map;
 }
 
-function serializeProvider(p: ProviderRow, usageStats?: ProviderUsageStats) {
-  const keys = db
-    .prepare('SELECT * FROM provider_keys WHERE provider_id = ? ORDER BY id ASC')
-    .all(p.id) as unknown as ProviderKeyRow[];
+async function serializeProvider(p: ProviderRow, usageStats?: ProviderUsageStats) {
+  const keys = await dbAll<ProviderKeyRow>(
+    'SELECT * FROM provider_keys WHERE provider_id = ? ORDER BY id ASC',
+    p.id
+  );
   const nowMs = Date.now();
   let defaultHeaders = {};
   try {
@@ -2722,34 +3175,43 @@ function serializeProvider(p: ProviderRow, usageStats?: ProviderUsageStats) {
         masked_key: maskSecret(k.api_key),
         enabled: k.enabled === 1,
         cooldown_seconds_remaining: cdRem,
-        total_requests: k.total_requests,
-        total_errors: k.total_errors,
+        total_requests: Number(k.total_requests || 0),
+        total_errors: Number(k.total_errors || 0),
         last_used_at: k.last_used_at,
       };
     }),
   };
 }
 
-app.get('/admin/api/providers', requireAdmin, (_req, res) => {
-  const rows = db.prepare('SELECT * FROM providers ORDER BY id ASC').all() as unknown as ProviderRow[];
-  const statsMap = getProviderUsageStatsMap();
-  res.json(rows.map((p) => serializeProvider(p, statsMap[p.name])));
-});
+app.get(
+  '/admin/api/providers',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const [rows, statsMap] = await Promise.all([
+      dbAll<ProviderRow>('SELECT * FROM providers ORDER BY id ASC'),
+      getProviderUsageStatsMap(),
+    ]);
+    const serialized = await Promise.all(
+      rows.map((p) => serializeProvider(p, statsMap[p.name]))
+    );
+    res.json(serialized);
+  })
+);
 
-app.post('/admin/api/providers', requireAdmin, (req, res) => {
-  try {
-    const name = String(req.body?.name || '').trim();
-    const baseUrl = validateUpstreamBaseUrl(String(req.body?.base_url || ''));
-    const protocol = String(req.body?.protocol || 'openai');
-    if (!name) return res.status(400).json({ detail: 'Provider name is required.' });
-    const existing = db.prepare('SELECT id FROM providers WHERE name = ?').get(name);
-    if (existing) return res.status(409).json({ detail: `Provider '${name}' already exists.` });
+app.post(
+  '/admin/api/providers',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    try {
+      const name = String(req.body?.name || '').trim();
+      const baseUrl = validateUpstreamBaseUrl(String(req.body?.base_url || ''));
+      const protocol = String(req.body?.protocol || 'openai');
+      if (!name) return res.status(400).json({ detail: 'Provider name is required.' });
+      const existing = await dbGet<{ id: number }>('SELECT id FROM providers WHERE name = ?', name);
+      if (existing) return res.status(409).json({ detail: `Provider '${name}' already exists.` });
 
-    const info = db
-      .prepare(
-        'INSERT INTO providers (name, base_url, protocol, sanitize_tool_schema, default_headers_json, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      )
-      .run(
+      const info = await dbRun(
+        'INSERT INTO providers (name, base_url, protocol, sanitize_tool_schema, default_headers_json, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         name,
         baseUrl,
         protocol,
@@ -2758,194 +3220,250 @@ app.post('/admin/api/providers', requireAdmin, (req, res) => {
         req.body?.enabled === false ? 0 : 1,
         nowIso()
       );
-    const created = db
-      .prepare('SELECT * FROM providers WHERE id = ?')
-      .get(Number(info.lastInsertRowid)) as unknown as ProviderRow;
-    const statsMap = getProviderUsageStatsMap(created.name);
-    res.json(serializeProvider(created, statsMap[created.name]));
-  } catch (err) {
-    res.status(400).json({ detail: (err as Error).message });
-  }
-});
+      const created = (await dbGet<ProviderRow>(
+        'SELECT * FROM providers WHERE id = ?',
+        Number(info.lastInsertRowid)
+      ))!;
+      const statsMap = await getProviderUsageStatsMap(created.name);
+      res.json(await serializeProvider(created, statsMap[created.name]));
+    } catch (err) {
+      res.status(400).json({ detail: (err as Error).message });
+    }
+  })
+);
 
-app.patch('/admin/api/providers/:id', requireAdmin, (req, res) => {
-  const id = Number(req.params.id);
-  const p = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as unknown as ProviderRow | undefined;
-  if (!p) return res.status(404).json({ detail: 'Provider not found' });
-  try {
-    const name = req.body?.name !== undefined ? String(req.body.name).trim() : p.name;
-    const baseUrl =
-      req.body?.base_url !== undefined ? validateUpstreamBaseUrl(String(req.body.base_url)) : p.base_url;
-    const protocol = req.body?.protocol !== undefined ? String(req.body.protocol) : p.protocol;
-    const sanitize =
-      req.body?.sanitize_tool_schema !== undefined
-        ? req.body.sanitize_tool_schema
-          ? 1
-          : 0
-        : p.sanitize_tool_schema;
-    const headersJson =
-      req.body?.default_headers !== undefined
-        ? JSON.stringify(req.body.default_headers)
-        : p.default_headers_json;
-    const enabled =
-      req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : p.enabled;
+app.patch(
+  '/admin/api/providers/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const p = await dbGet<ProviderRow>('SELECT * FROM providers WHERE id = ?', id);
+    if (!p) return res.status(404).json({ detail: 'Provider not found' });
+    try {
+      const name = req.body?.name !== undefined ? String(req.body.name).trim() : p.name;
+      const baseUrl =
+        req.body?.base_url !== undefined ? validateUpstreamBaseUrl(String(req.body.base_url)) : p.base_url;
+      const protocol = req.body?.protocol !== undefined ? String(req.body.protocol) : p.protocol;
+      const sanitize =
+        req.body?.sanitize_tool_schema !== undefined
+          ? req.body.sanitize_tool_schema
+            ? 1
+            : 0
+          : p.sanitize_tool_schema;
+      const headersJson =
+        req.body?.default_headers !== undefined
+          ? JSON.stringify(req.body.default_headers)
+          : p.default_headers_json;
+      const enabled =
+        req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : p.enabled;
 
-    db.prepare(
-      'UPDATE providers SET name = ?, base_url = ?, protocol = ?, sanitize_tool_schema = ?, default_headers_json = ?, enabled = ? WHERE id = ?'
-    ).run(name, baseUrl, protocol, sanitize, headersJson, enabled, id);
-    const updated = db.prepare('SELECT * FROM providers WHERE id = ?').get(id) as unknown as ProviderRow;
-    const statsMap = getProviderUsageStatsMap(updated.name);
-    res.json(serializeProvider(updated, statsMap[updated.name]));
-  } catch (err) {
-    res.status(400).json({ detail: (err as Error).message });
-  }
-});
+      await dbRun(
+        'UPDATE providers SET name = ?, base_url = ?, protocol = ?, sanitize_tool_schema = ?, default_headers_json = ?, enabled = ? WHERE id = ?',
+        name,
+        baseUrl,
+        protocol,
+        sanitize,
+        headersJson,
+        enabled,
+        id
+      );
+      const updated = (await dbGet<ProviderRow>('SELECT * FROM providers WHERE id = ?', id))!;
+      const statsMap = await getProviderUsageStatsMap(updated.name);
+      res.json(await serializeProvider(updated, statsMap[updated.name]));
+    } catch (err) {
+      res.status(400).json({ detail: (err as Error).message });
+    }
+  })
+);
 
-app.delete('/admin/api/providers/:id', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM providers WHERE id = ?').run(Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ detail: 'Provider not found' });
-  res.json({ deleted: true });
-});
+app.delete(
+  '/admin/api/providers/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const info = await dbRun('DELETE FROM providers WHERE id = ?', Number(req.params.id));
+    if (info.changes === 0) return res.status(404).json({ detail: 'Provider not found' });
+    res.json({ deleted: true });
+  })
+);
 
-app.get('/admin/api/analytics/hourly', requireAdmin, (req, res) => {
-  const providerName = String(req.query.provider || '').trim();
-  const rows = providerName
-    ? db
-        .prepare(
-          `SELECT 
-             substr(created_at, 1, 13) as hour_bucket,
-             routed_provider,
-             COUNT(*) as requests,
-             COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
-             COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
-             COALESCE(SUM(completion_tokens), 0) as completion_tokens,
-             COALESCE(SUM(total_tokens), 0) as tokens
-           FROM request_logs
-           WHERE routed_provider = ?
-           GROUP BY hour_bucket
-           ORDER BY hour_bucket DESC
-           LIMIT 48`
-        )
-        .all(providerName)
-        .reverse()
-    : db
-        .prepare(
-          `SELECT 
-             substr(created_at, 1, 13) as hour_bucket,
-             routed_provider,
-             COUNT(*) as requests,
-             COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
-             COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
-             COALESCE(SUM(completion_tokens), 0) as completion_tokens,
-             COALESCE(SUM(total_tokens), 0) as tokens
-           FROM request_logs
-           WHERE routed_provider IS NOT NULL
-           GROUP BY hour_bucket, routed_provider
-           ORDER BY hour_bucket DESC
-           LIMIT 200`
-        )
-        .all()
-        .reverse();
-  res.json(rows);
-});
+app.get(
+  '/admin/api/analytics/hourly',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const providerName = String(req.query.provider || '').trim();
+    const rawRows = providerName
+      ? (
+          await dbAll<Record<string, unknown>>(
+            `SELECT 
+               substr(created_at, 1, 13) as hour_bucket,
+               routed_provider,
+               COUNT(*) as requests,
+               COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
+               COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
+               COALESCE(SUM(completion_tokens), 0) as completion_tokens,
+               COALESCE(SUM(total_tokens), 0) as tokens
+             FROM request_logs
+             WHERE routed_provider = ?
+             GROUP BY substr(created_at, 1, 13), routed_provider
+             ORDER BY hour_bucket DESC
+             LIMIT 48`,
+            providerName
+          )
+        ).reverse()
+      : (
+          await dbAll<Record<string, unknown>>(
+            `SELECT 
+               substr(created_at, 1, 13) as hour_bucket,
+               routed_provider,
+               COUNT(*) as requests,
+               COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
+               COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
+               COALESCE(SUM(completion_tokens), 0) as completion_tokens,
+               COALESCE(SUM(total_tokens), 0) as tokens
+             FROM request_logs
+             WHERE routed_provider IS NOT NULL
+             GROUP BY substr(created_at, 1, 13), routed_provider
+             ORDER BY hour_bucket DESC
+             LIMIT 200`
+          )
+        ).reverse();
+    res.json(
+      rawRows.map((r) => ({
+        hour_bucket: String(r.hour_bucket || ''),
+        routed_provider: r.routed_provider ? String(r.routed_provider) : null,
+        requests: Number(r.requests || 0),
+        errors: Number(r.errors || 0),
+        prompt_tokens: Number(r.prompt_tokens || 0),
+        completion_tokens: Number(r.completion_tokens || 0),
+        tokens: Number(r.tokens || 0),
+      }))
+    );
+  })
+);
 
-app.post('/admin/api/providers/:id/keys', requireAdmin, (req, res) => {
-  const providerId = Number(req.params.id);
-  const p = db.prepare('SELECT id FROM providers WHERE id = ?').get(providerId);
-  if (!p) return res.status(404).json({ detail: 'Provider not found' });
-  const label = String(req.body?.label || 'Key').trim();
-  const apiKey = String(req.body?.api_key || '').trim();
-  if (!apiKey) return res.status(400).json({ detail: 'API key is required' });
-  const info = db
-    .prepare(
-      'INSERT INTO provider_keys (provider_id, label, api_key, enabled, created_at) VALUES (?, ?, ?, ?, ?)'
-    )
-    .run(providerId, label, apiKey, req.body?.enabled === false ? 0 : 1, nowIso());
-  res.json({
-    id: Number(info.lastInsertRowid),
-    label,
-    masked_key: maskSecret(apiKey),
-    enabled: req.body?.enabled !== false,
-  });
-});
-
-app.patch('/admin/api/keys/:keyId', requireAdmin, (req, res) => {
-  const keyId = Number(req.params.keyId);
-  const k = db
-    .prepare('SELECT * FROM provider_keys WHERE id = ?')
-    .get(keyId) as unknown as ProviderKeyRow | undefined;
-  if (!k) return res.status(404).json({ detail: 'Provider key not found' });
-  const label = req.body?.label !== undefined ? String(req.body.label).trim() : k.label;
-  const enabled = req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : k.enabled;
-  const cooldown = req.body?.reset_cooldown ? null : k.cooldown_until;
-  db.prepare('UPDATE provider_keys SET label = ?, enabled = ?, cooldown_until = ? WHERE id = ?').run(
-    label,
-    enabled,
-    cooldown,
-    keyId
-  );
-  res.json({ updated: true });
-});
-
-app.delete('/admin/api/keys/:keyId', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM provider_keys WHERE id = ?').run(Number(req.params.keyId));
-  if (info.changes === 0) return res.status(404).json({ detail: 'Provider key not found' });
-  res.json({ deleted: true });
-});
-
-app.post('/admin/api/providers/:id/test', requireAdmin, async (req, res) => {
-  const p = db
-    .prepare('SELECT * FROM providers WHERE id = ?')
-    .get(Number(req.params.id)) as unknown as ProviderRow | undefined;
-  if (!p) return res.status(404).json({ detail: 'Provider not found' });
-  const started = Date.now();
-  try {
-    const models = await fetchProviderModels(p);
+app.post(
+  '/admin/api/providers/:id/keys',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const providerId = Number(req.params.id);
+    const p = await dbGet<{ id: number }>('SELECT id FROM providers WHERE id = ?', providerId);
+    if (!p) return res.status(404).json({ detail: 'Provider not found' });
+    const label = String(req.body?.label || 'Key').trim();
+    const apiKey = String(req.body?.api_key || '').trim();
+    if (!apiKey) return res.status(400).json({ detail: 'API key is required' });
+    const info = await dbRun(
+      'INSERT INTO provider_keys (provider_id, label, api_key, enabled, created_at) VALUES (?, ?, ?, ?, ?)',
+      providerId,
+      label,
+      apiKey,
+      req.body?.enabled === false ? 0 : 1,
+      nowIso()
+    );
     res.json({
-      ok: true,
-      latency_ms: Date.now() - started,
-      model_count: models.length,
-      sample_models: models.slice(0, 5),
+      id: Number(info.lastInsertRowid),
+      label,
+      masked_key: maskSecret(apiKey),
+      enabled: req.body?.enabled !== false,
     });
-  } catch (err) {
-    res.json({
-      ok: false,
-      latency_ms: Date.now() - started,
-      error: (err as Error).message,
-    });
-  }
-});
+  })
+);
 
-app.get('/admin/api/providers/:id/models', requireAdmin, async (req, res) => {
-  const p = db
-    .prepare('SELECT * FROM providers WHERE id = ?')
-    .get(Number(req.params.id)) as unknown as ProviderRow | undefined;
-  if (!p) return res.status(404).json({ detail: 'Provider not found' });
-  try {
-    const models = await fetchProviderModels(p);
-    res.json({ ok: true, models });
-  } catch (err) {
-    res.status(502).json({ detail: `Failed to fetch models: ${(err as Error).message}` });
-  }
-});
+app.patch(
+  '/admin/api/keys/:keyId',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const keyId = Number(req.params.keyId);
+    const k = await dbGet<ProviderKeyRow>('SELECT * FROM provider_keys WHERE id = ?', keyId);
+    if (!k) return res.status(404).json({ detail: 'Provider key not found' });
+    const label = req.body?.label !== undefined ? String(req.body.label).trim() : k.label;
+    const enabled = req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : k.enabled;
+    const cooldown = req.body?.reset_cooldown ? null : k.cooldown_until;
+    await dbRun(
+      'UPDATE provider_keys SET label = ?, enabled = ?, cooldown_until = ? WHERE id = ?',
+      label,
+      enabled,
+      cooldown,
+      keyId
+    );
+    res.json({ updated: true });
+  })
+);
+
+app.delete(
+  '/admin/api/keys/:keyId',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const info = await dbRun('DELETE FROM provider_keys WHERE id = ?', Number(req.params.keyId));
+    if (info.changes === 0) return res.status(404).json({ detail: 'Provider key not found' });
+    res.json({ deleted: true });
+  })
+);
+
+app.post(
+  '/admin/api/providers/:id/test',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const p = await dbGet<ProviderRow>(
+      'SELECT * FROM providers WHERE id = ?',
+      Number(req.params.id)
+    );
+    if (!p) return res.status(404).json({ detail: 'Provider not found' });
+    const started = Date.now();
+    try {
+      const models = await fetchProviderModels(p);
+      res.json({
+        ok: true,
+        latency_ms: Date.now() - started,
+        model_count: models.length,
+        sample_models: models.slice(0, 5),
+      });
+    } catch (err) {
+      res.json({
+        ok: false,
+        latency_ms: Date.now() - started,
+        error: (err as Error).message,
+      });
+    }
+  })
+);
+
+app.get(
+  '/admin/api/providers/:id/models',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const p = await dbGet<ProviderRow>(
+      'SELECT * FROM providers WHERE id = ?',
+      Number(req.params.id)
+    );
+    if (!p) return res.status(404).json({ detail: 'Provider not found' });
+    try {
+      const models = await fetchProviderModels(p);
+      res.json({ ok: true, models });
+    } catch (err) {
+      res.status(502).json({ detail: `Failed to fetch models: ${(err as Error).message}` });
+    }
+  })
+);
 
 // ---------------------------------------------------------------------------
 // Admin API: Model Aliases & Routing
 // ---------------------------------------------------------------------------
 
-function serializeAlias(a: AliasRow, providerStatsMap?: Record<string, ProviderUsageStats>) {
-  const routes = db
-    .prepare(
-      `SELECT r.*, p.name as provider_name, p.protocol as provider_protocol, p.enabled as provider_enabled
-       FROM alias_routes r
-       LEFT JOIN providers p ON p.id = r.provider_id
-       WHERE r.alias_id = ?
-       ORDER BY r.priority ASC, r.id ASC`
-    )
-    .all(a.id) as unknown as Array<
+async function serializeAlias(
+  a: AliasRow,
+  providerStatsMap?: Record<string, ProviderUsageStats>
+) {
+  const routes = await dbAll<
     RouteRow & { provider_name?: string; provider_protocol?: string; provider_enabled?: number }
-  >;
-  const statsMap = providerStatsMap || getProviderUsageStatsMap();
+  >(
+    `SELECT r.*, p.name as provider_name, p.protocol as provider_protocol, p.enabled as provider_enabled
+     FROM alias_routes r
+     LEFT JOIN providers p ON p.id = r.provider_id
+     WHERE r.alias_id = ?
+     ORDER BY r.priority ASC, r.id ASC`,
+    a.id
+  );
+  const statsMap = providerStatsMap || (await getProviderUsageStatsMap());
   const serializedRoutes = routes.map((r) => {
     const pStats = r.provider_name ? statsMap[r.provider_name] : undefined;
     const errorRate = pStats ? pStats.error_rate : 0;
@@ -3005,114 +3523,249 @@ function serializeAlias(a: AliasRow, providerStatsMap?: Record<string, ProviderU
   };
 }
 
-app.get('/admin/api/aliases', requireAdmin, (_req, res) => {
-  const statsMap = getProviderUsageStatsMap();
-  const rows = db.prepare('SELECT * FROM model_aliases ORDER BY id ASC').all() as unknown as AliasRow[];
-  res.json(rows.map((a) => serializeAlias(a, statsMap)));
-});
+app.get(
+  '/admin/api/aliases',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const [statsMap, rows] = await Promise.all([
+      getProviderUsageStatsMap(),
+      dbAll<AliasRow>('SELECT * FROM model_aliases ORDER BY id ASC'),
+    ]);
+    const serialized = await Promise.all(rows.map((a) => serializeAlias(a, statsMap)));
+    res.json(serialized);
+  })
+);
 
 // Webhooks Admin API
-app.get('/admin/api/webhooks', requireAdmin, (_req, res) => {
-  const rows = db
-    .prepare(
-      "SELECT id, url, CASE WHEN secret IS NOT NULL AND secret != '' THEN '••••••••' ELSE '' END AS secret_masked, enabled, last_triggered_at, total_triggers, created_at FROM webhooks ORDER BY id DESC"
-    )
-    .all();
-  res.json(rows);
-});
+app.get(
+  '/admin/api/webhooks',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const rows = await dbAll<{
+      id: number;
+      url: string;
+      secret_masked: string;
+      events_json: string | null;
+      enabled: number;
+      last_event: string | null;
+      last_triggered_at: string | null;
+      total_triggers: number | string;
+      created_at: string;
+    }>(
+      "SELECT id, url, CASE WHEN secret IS NOT NULL AND secret != '' THEN '••••••••' ELSE '' END AS secret_masked, events_json, enabled, last_event, last_triggered_at, total_triggers, created_at FROM webhooks ORDER BY id DESC"
+    );
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        url: r.url,
+        secret_masked: r.secret_masked,
+        events: parseWebhookEvents(r.events_json),
+        enabled: Boolean(r.enabled),
+        last_event: r.last_event,
+        last_triggered_at: r.last_triggered_at,
+        total_triggers: Number(r.total_triggers || 0),
+        created_at: r.created_at,
+      }))
+    );
+  })
+);
 
-app.post('/admin/api/webhooks', requireAdmin, (req, res) => {
-  const url = String(req.body?.url || '').trim();
-  if (!url) return res.status(400).json({ detail: 'Webhook URL is required' });
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return res.status(400).json({ detail: 'Webhook URL must start with http:// or https://' });
+app.post(
+  '/admin/api/webhooks',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    let safeUrl: string;
+    let events: WebhookEventType[];
+    try {
+      safeUrl = validateWebhookUrl(String(req.body?.url || ''));
+      events = normalizeWebhookEventsInput(req.body?.events);
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
     }
-  } catch {
-    return res.status(400).json({ detail: 'Invalid URL format' });
-  }
 
-  const secret = String(req.body?.secret || '').trim();
-  const info = db
-    .prepare('INSERT INTO webhooks (url, secret, enabled, created_at) VALUES (?, ?, ?, ?)')
-    .run(url, secret, req.body?.enabled === false ? 0 : 1, nowIso());
+    const secret = String(req.body?.secret || '').trim();
+    const createdAt = nowIso();
+    const info = await dbRun(
+      'INSERT INTO webhooks (url, secret, events_json, enabled, created_at) VALUES (?, ?, ?, ?, ?)',
+      safeUrl,
+      secret,
+      JSON.stringify(events),
+      req.body?.enabled === false ? 0 : 1,
+      createdAt
+    );
 
-  res.json({
-    id: Number(info.lastInsertRowid),
-    url,
-    secret_masked: secret ? '••••••••' : '',
-    enabled: req.body?.enabled !== false,
-    total_triggers: 0,
-  });
-});
-
-app.patch('/admin/api/webhooks/:id', requireAdmin, (req, res) => {
-  const id = Number(req.params.id);
-  const wh = db.prepare('SELECT * FROM webhooks WHERE id = ?').get(id) as any;
-  if (!wh) return res.status(404).json({ detail: 'Webhook not found' });
-
-  const url = req.body?.url !== undefined ? String(req.body.url).trim() : wh.url;
-  const secret = req.body?.secret !== undefined ? String(req.body.secret).trim() : wh.secret;
-  const enabled = req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : wh.enabled;
-
-  db.prepare('UPDATE webhooks SET url = ?, secret = ?, enabled = ? WHERE id = ?').run(
-    url,
-    secret,
-    enabled,
-    id
-  );
-  res.json({ updated: true });
-});
-
-app.delete('/admin/api/webhooks/:id', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM webhooks WHERE id = ?').run(Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ detail: 'Webhook not found' });
-  res.json({ deleted: true });
-});
-
-app.post('/admin/api/webhooks/:id/test', requireAdmin, async (req, res) => {
-  const wh = db.prepare('SELECT * FROM webhooks WHERE id = ?').get(Number(req.params.id)) as any;
-  if (!wh) return res.status(404).json({ detail: 'Webhook not found' });
-
-  const payload = {
-    event: 'test_webhook_ping',
-    message: 'NexusGate webhook test ping successful.',
-    timestamp: new Date().toISOString(),
-  };
-
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (wh.secret) {
-    const sig = crypto.createHmac('sha256', wh.secret).update(JSON.stringify(payload)).digest('hex');
-    headers['X-NexusGate-Signature'] = `sha256=${sig}`;
-  }
-
-  const started = Date.now();
-  try {
-    const resp = await fetch(wh.url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(10000),
+    res.json({
+      id: Number(info.lastInsertRowid),
+      url: safeUrl,
+      secret_masked: secret ? '••••••••' : '',
+      events,
+      enabled: req.body?.enabled !== false,
+      last_event: null,
+      last_triggered_at: null,
+      total_triggers: 0,
+      created_at: createdAt,
     });
-    const latency = Date.now() - started;
-    res.json({ ok: resp.ok, status: resp.status, latency_ms: latency });
-  } catch (err) {
-    res.json({ ok: false, status: 0, error: (err as Error).message, latency_ms: Date.now() - started });
-  }
-});
+  })
+);
 
-app.post('/admin/api/aliases', requireAdmin, (req, res) => {
-  const aliasName = String(req.body?.alias_name || '').trim();
-  if (!aliasName) return res.status(400).json({ detail: 'alias_name is required' });
-  if (db.prepare('SELECT id FROM model_aliases WHERE alias_name = ?').get(aliasName)) {
-    return res.status(409).json({ detail: `Alias '${aliasName}' already exists.` });
-  }
-  const info = db
-    .prepare(
-      'INSERT INTO model_aliases (alias_name, description, max_context_tokens, safe_context_trimming, supports_function_calling, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    )
-    .run(
+app.patch(
+  '/admin/api/webhooks/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const wh = await dbGet<{
+      id: number;
+      url: string;
+      secret: string;
+      events_json: string;
+      enabled: number;
+    }>('SELECT * FROM webhooks WHERE id = ?', id);
+    if (!wh) return res.status(404).json({ detail: 'Webhook not found' });
+
+    let safeUrl = wh.url;
+    let events = parseWebhookEvents(wh.events_json);
+    try {
+      if (req.body?.url !== undefined) {
+        safeUrl = validateWebhookUrl(String(req.body.url));
+      }
+      if (req.body?.events !== undefined) {
+        events = normalizeWebhookEventsInput(req.body.events);
+      }
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
+    }
+
+    const rawSecret = req.body?.secret !== undefined ? String(req.body.secret).trim() : '';
+    const secret = rawSecret ? rawSecret : wh.secret;
+    const enabled = req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : wh.enabled;
+
+    await dbRun(
+      'UPDATE webhooks SET url = ?, secret = ?, events_json = ?, enabled = ? WHERE id = ?',
+      safeUrl,
+      secret,
+      JSON.stringify(events),
+      enabled,
+      id
+    );
+    res.json({ updated: true, events });
+  })
+);
+
+app.delete(
+  '/admin/api/webhooks/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const info = await dbRun('DELETE FROM webhooks WHERE id = ?', Number(req.params.id));
+    if (info.changes === 0) return res.status(404).json({ detail: 'Webhook not found' });
+    res.json({ deleted: true });
+  })
+);
+
+app.post(
+  '/admin/api/webhooks/:id/test',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const wh = await dbGet<{ id: number; url: string; secret: string | null }>(
+      'SELECT * FROM webhooks WHERE id = ?',
+      Number(req.params.id)
+    );
+    if (!wh) return res.status(404).json({ detail: 'Webhook not found' });
+
+    let safeUrl: string;
+    try {
+      safeUrl = validateWebhookUrl(wh.url);
+    } catch (err) {
+      return res.status(400).json({ ok: false, status: 0, error: (err as Error).message, latency_ms: 0 });
+    }
+
+    const requestedEvent = String(req.body?.event || 'test_webhook_ping');
+    const samplePayloads: Record<string, Record<string, unknown>> = {
+      key_cooldown: {
+        event: 'key_cooldown',
+        provider: 'Groq',
+        key_label: 'Primary Key #1',
+        cooldown_seconds: 60,
+        reason: 'Sample simulated HTTP 429 cooldown alert',
+      },
+      error_spike: {
+        event: 'error_spike',
+        provider: 'Google Gemini (Native)',
+        error_rate: 22.5,
+        total_requests: 40,
+        total_errors: 9,
+      },
+      unauthorized_access: {
+        event: 'unauthorized_access',
+        scope: 'gateway_api',
+        endpoint: '/v1/chat/completions',
+        client_ip: getClientIp(req),
+        reason: 'Sample simulated invalid API key attempt',
+      },
+      test_webhook_ping: {
+        event: 'test_webhook_ping',
+        message: 'NexusGate webhook test ping successful.',
+      },
+    };
+
+    const sampleBase = samplePayloads[requestedEvent] || samplePayloads.test_webhook_ping;
+    const eventName = String(sampleBase.event || 'test_webhook_ping');
+    const payload: Record<string, unknown> = {
+      ...sampleBase,
+      event: eventName,
+      test: true,
+      timestamp: new Date().toISOString(),
+    };
+    const bodyStr = JSON.stringify(payload);
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-NexusGate-Event': eventName,
+    };
+    if (wh.secret) {
+      const sig = crypto.createHmac('sha256', wh.secret).update(bodyStr).digest('hex');
+      headers['X-NexusGate-Signature'] = `sha256=${sig}`;
+    }
+
+    const started = Date.now();
+    try {
+      const resp = await fetch(safeUrl, {
+        method: 'POST',
+        headers,
+        body: bodyStr,
+        signal: AbortSignal.timeout(10000),
+      });
+      const latency = Date.now() - started;
+      if (resp.ok) {
+        await dbRun(
+          'UPDATE webhooks SET last_triggered_at = ?, last_event = ?, total_triggers = total_triggers + 1 WHERE id = ?',
+          nowIso(),
+          eventName,
+          wh.id
+        );
+      }
+      res.json({ ok: resp.ok, status: resp.status, latency_ms: latency, event: eventName });
+    } catch (err) {
+      res.json({
+        ok: false,
+        status: 0,
+        error: (err as Error).message,
+        latency_ms: Date.now() - started,
+      });
+    }
+  })
+);
+
+app.post(
+  '/admin/api/aliases',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const aliasName = String(req.body?.alias_name || '').trim();
+    if (!aliasName) return res.status(400).json({ detail: 'alias_name is required' });
+    if (await dbGet('SELECT id FROM model_aliases WHERE alias_name = ?', aliasName)) {
+      return res.status(409).json({ detail: `Alias '${aliasName}' already exists.` });
+    }
+    const info = await dbRun(
+      'INSERT INTO model_aliases (alias_name, description, max_context_tokens, safe_context_trimming, supports_function_calling, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       aliasName,
       String(req.body?.description || '').trim(),
       Number(req.body?.max_context_tokens || 128000),
@@ -3121,257 +3774,319 @@ app.post('/admin/api/aliases', requireAdmin, (req, res) => {
       req.body?.enabled === false ? 0 : 1,
       nowIso()
     );
-  const aliasId = Number(info.lastInsertRowid);
-  const routes = Array.isArray(req.body?.routes) ? req.body.routes : [];
-  routes.forEach((r: Record<string, unknown>, idx: number) => {
-    db.prepare(
-      'INSERT INTO alias_routes (alias_id, provider_id, upstream_model, priority, max_context_tokens, enabled) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(
-      aliasId,
-      Number(r.provider_id),
-      String(r.upstream_model || '').trim(),
-      Number(r.priority || idx + 1),
-      r.max_context_tokens ? Number(r.max_context_tokens) : null,
-      r.enabled === false ? 0 : 1
-    );
-  });
-  const created = db.prepare('SELECT * FROM model_aliases WHERE id = ?').get(aliasId) as unknown as AliasRow;
-  res.json(serializeAlias(created));
-});
-
-app.put('/admin/api/aliases/:id', requireAdmin, (req, res) => {
-  const id = Number(req.params.id);
-  const a = db.prepare('SELECT * FROM model_aliases WHERE id = ?').get(id) as unknown as AliasRow | undefined;
-  if (!a) return res.status(404).json({ detail: 'Model alias not found' });
-
-  db.prepare(
-    'UPDATE model_aliases SET alias_name = ?, description = ?, max_context_tokens = ?, safe_context_trimming = ?, supports_function_calling = ?, enabled = ? WHERE id = ?'
-  ).run(
-    req.body?.alias_name !== undefined ? String(req.body.alias_name).trim() : a.alias_name,
-    req.body?.description !== undefined ? String(req.body.description).trim() : a.description,
-    req.body?.max_context_tokens !== undefined ? Number(req.body.max_context_tokens) : a.max_context_tokens,
-    req.body?.safe_context_trimming !== undefined
-      ? req.body.safe_context_trimming
-        ? 1
-        : 0
-      : a.safe_context_trimming,
-    req.body?.supports_function_calling !== undefined
-      ? req.body.supports_function_calling
-        ? 1
-        : 0
-      : a.supports_function_calling,
-    req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : a.enabled,
-    id
-  );
-
-  if (Array.isArray(req.body?.routes)) {
-    db.prepare('DELETE FROM alias_routes WHERE alias_id = ?').run(id);
-    req.body.routes.forEach((r: Record<string, unknown>, idx: number) => {
-      db.prepare(
-        'INSERT INTO alias_routes (alias_id, provider_id, upstream_model, priority, max_context_tokens, enabled) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(
-        id,
+    const aliasId = Number(info.lastInsertRowid);
+    const routes = Array.isArray(req.body?.routes) ? (req.body.routes as Array<Record<string, unknown>>) : [];
+    for (let idx = 0; idx < routes.length; idx++) {
+      const r = routes[idx];
+      await dbRun(
+        'INSERT INTO alias_routes (alias_id, provider_id, upstream_model, priority, max_context_tokens, enabled) VALUES (?, ?, ?, ?, ?, ?)',
+        aliasId,
         Number(r.provider_id),
         String(r.upstream_model || '').trim(),
         Number(r.priority || idx + 1),
         r.max_context_tokens ? Number(r.max_context_tokens) : null,
         r.enabled === false ? 0 : 1
       );
-    });
-  }
+    }
+    const created = (await dbGet<AliasRow>('SELECT * FROM model_aliases WHERE id = ?', aliasId))!;
+    res.json(await serializeAlias(created));
+  })
+);
 
-  const updated = db.prepare('SELECT * FROM model_aliases WHERE id = ?').get(id) as unknown as AliasRow;
-  res.json(serializeAlias(updated));
-});
+app.put(
+  '/admin/api/aliases/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const a = await dbGet<AliasRow>('SELECT * FROM model_aliases WHERE id = ?', id);
+    if (!a) return res.status(404).json({ detail: 'Model alias not found' });
 
-app.delete('/admin/api/aliases/:id', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM model_aliases WHERE id = ?').run(Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ detail: 'Model alias not found' });
-  res.json({ deleted: true });
-});
+    await dbRun(
+      'UPDATE model_aliases SET alias_name = ?, description = ?, max_context_tokens = ?, safe_context_trimming = ?, supports_function_calling = ?, enabled = ? WHERE id = ?',
+      req.body?.alias_name !== undefined ? String(req.body.alias_name).trim() : a.alias_name,
+      req.body?.description !== undefined ? String(req.body.description).trim() : a.description,
+      req.body?.max_context_tokens !== undefined ? Number(req.body.max_context_tokens) : a.max_context_tokens,
+      req.body?.safe_context_trimming !== undefined
+        ? req.body.safe_context_trimming
+          ? 1
+          : 0
+        : a.safe_context_trimming,
+      req.body?.supports_function_calling !== undefined
+        ? req.body.supports_function_calling
+          ? 1
+          : 0
+        : a.supports_function_calling,
+      req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : a.enabled,
+      id
+    );
+
+    if (Array.isArray(req.body?.routes)) {
+      await dbRun('DELETE FROM alias_routes WHERE alias_id = ?', id);
+      const routes = req.body.routes as Array<Record<string, unknown>>;
+      for (let idx = 0; idx < routes.length; idx++) {
+        const r = routes[idx];
+        await dbRun(
+          'INSERT INTO alias_routes (alias_id, provider_id, upstream_model, priority, max_context_tokens, enabled) VALUES (?, ?, ?, ?, ?, ?)',
+          id,
+          Number(r.provider_id),
+          String(r.upstream_model || '').trim(),
+          Number(r.priority || idx + 1),
+          r.max_context_tokens ? Number(r.max_context_tokens) : null,
+          r.enabled === false ? 0 : 1
+        );
+      }
+    }
+
+    const updated = (await dbGet<AliasRow>('SELECT * FROM model_aliases WHERE id = ?', id))!;
+    res.json(await serializeAlias(updated));
+  })
+);
+
+app.delete(
+  '/admin/api/aliases/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const info = await dbRun('DELETE FROM model_aliases WHERE id = ?', Number(req.params.id));
+    if (info.changes === 0) return res.status(404).json({ detail: 'Model alias not found' });
+    res.json({ deleted: true });
+  })
+);
 
 // ---------------------------------------------------------------------------
 // Admin API: Client API Keys & Live Request Logs
 // ---------------------------------------------------------------------------
 
-app.get('/admin/api/client-keys', requireAdmin, (_req, res) => {
-  const rows = db
-    .prepare('SELECT * FROM client_api_keys ORDER BY id DESC')
-    .all() as unknown as Array<ClientKeyRow & { created_at: string; last_used_at: string | null }>;
-  const nowMs = Date.now();
-  res.json(
-    rows.map((k) => {
-      const expMs = k.expiry_date ? Date.parse(k.expiry_date) : Number.NaN;
-      const hasExpiry = Boolean(k.expiry_date) && !Number.isNaN(expMs);
-      const isExpired = hasExpiry && expMs <= nowMs;
-      let revoked = k.revoked === 1;
-      if (isExpired && !revoked) {
-        db.prepare('UPDATE client_api_keys SET revoked = 1 WHERE id = ?').run(k.id);
-        revoked = true;
-      }
-      return {
-        id: k.id,
-        label: k.label,
-        key_prefix: k.key_prefix,
-        rpm_limit: k.rpm_limit,
-        total_requests: k.total_requests,
-        total_tokens: k.total_tokens,
-        revoked,
-        tag: k.tag || null,
-        tag_color: k.tag_color || 'cyan',
-        expiry_date: hasExpiry ? new Date(expMs).toISOString() : null,
-        is_expired: isExpired,
-        expires_in_seconds: hasExpiry ? Math.max(0, Math.floor((expMs - nowMs) / 1000)) : null,
-        last_used_at: k.last_used_at,
-        created_at: k.created_at,
-      };
-    })
-  );
-});
+app.get(
+  '/admin/api/client-keys',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const rows = await dbAll<ClientKeyRow & { created_at: string; last_used_at: string | null }>(
+      'SELECT * FROM client_api_keys ORDER BY id DESC'
+    );
+    const nowMs = Date.now();
+    const out = await Promise.all(
+      rows.map(async (k) => {
+        const expMs = k.expiry_date ? Date.parse(k.expiry_date) : Number.NaN;
+        const hasExpiry = Boolean(k.expiry_date) && !Number.isNaN(expMs);
+        const isExpired = hasExpiry && expMs <= nowMs;
+        let revoked = k.revoked === 1;
+        if (isExpired && !revoked) {
+          await dbRun('UPDATE client_api_keys SET revoked = 1 WHERE id = ?', k.id);
+          revoked = true;
+        }
+        return {
+          id: k.id,
+          label: k.label,
+          key_prefix: k.key_prefix,
+          rpm_limit: k.rpm_limit,
+          total_requests: Number(k.total_requests || 0),
+          total_tokens: Number(k.total_tokens || 0),
+          revoked,
+          tag: k.tag || null,
+          tag_color: k.tag_color || 'cyan',
+          expiry_date: hasExpiry ? new Date(expMs).toISOString() : null,
+          is_expired: isExpired,
+          expires_in_seconds: hasExpiry ? Math.max(0, Math.floor((expMs - nowMs) / 1000)) : null,
+          last_used_at: k.last_used_at,
+          created_at: k.created_at,
+        };
+      })
+    );
+    res.json(out);
+  })
+);
 
-app.post('/admin/api/client-keys', requireAdmin, (req, res) => {
-  const label = String(req.body?.label || '').trim();
-  if (!label) return res.status(400).json({ detail: 'label is required' });
-  let expiryDate: string | null = null;
-  let tag: string | null = null;
-  let tagColor = 'cyan';
-  try {
-    expiryDate = parseOptionalExpiry(req.body?.expiry_date);
-    tag = normalizeOptionalTag(req.body?.tag);
-    tagColor = normalizeTagColor(req.body?.tag_color, 'cyan');
-  } catch (err) {
-    return res.status(400).json({ detail: (err as Error).message });
-  }
-  if (expiryDate && Date.parse(expiryDate) <= Date.now()) {
-    return res.status(400).json({ detail: 'expiry_date must be in the future.' });
-  }
-  const rawSecret = `sk-agent-${crypto.randomBytes(18).toString('base64url')}`;
-  const keyPrefix = `${rawSecret.slice(0, 15)}...${rawSecret.slice(-4)}`;
-  const rpmLimit = req.body?.rpm_limit ? Number(req.body.rpm_limit) : null;
-  const info = db
-    .prepare(
-      'INSERT INTO client_api_keys (label, key_hash, key_prefix, rpm_limit, tag, tag_color, expiry_date, revoked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)'
-    )
-    .run(label, hashClientKey(rawSecret), keyPrefix, rpmLimit, tag, tagColor, expiryDate, nowIso());
-  res.json({
-    id: Number(info.lastInsertRowid),
-    label,
-    raw_key: rawSecret,
-    key_prefix: keyPrefix,
-    rpm_limit: rpmLimit,
-    tag,
-    tag_color: tagColor,
-    expiry_date: expiryDate,
-  });
-});
-
-app.post('/admin/api/client-keys/import', requireAdmin, (req, res) => {
-  const items = req.body?.keys || req.body;
-  if (!Array.isArray(items)) {
-    return res.status(400).json({ detail: 'Import payload must be a JSON array of keys or an object with a "keys" array.' });
-  }
-
-  let importedCount = 0;
-  const insertStmt = db.prepare(
-    'INSERT INTO client_api_keys (label, key_hash, key_prefix, rpm_limit, tag, tag_color, expiry_date, revoked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)'
-  );
-
-  const now = nowIso();
-  for (const item of items) {
-    const label = String(item?.label || '').trim();
-    if (!label) continue;
-    const rawSecret = String(item?.api_key || item?.raw_key || '').trim() || `sk-agent-${crypto.randomBytes(18).toString('base64url')}`;
-    const keyHash = hashClientKey(rawSecret);
-    const existing = db.prepare('SELECT id FROM client_api_keys WHERE key_hash = ?').get(keyHash);
-    if (existing) continue;
-
-    const keyPrefix = `${rawSecret.slice(0, 15)}...${rawSecret.slice(-4)}`;
-    const rpmLimit = item?.rpm_limit ? Number(item.rpm_limit) : null;
+app.post(
+  '/admin/api/client-keys',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const label = String(req.body?.label || '').trim();
+    if (!label) return res.status(400).json({ detail: 'label is required' });
     let expiryDate: string | null = null;
     let tag: string | null = null;
     let tagColor = 'cyan';
     try {
-      expiryDate = parseOptionalExpiry(item?.expiry_date);
-      tag = normalizeOptionalTag(item?.tag);
-      tagColor = normalizeTagColor(item?.tag_color, 'cyan');
-    } catch {
-      // ignore
+      expiryDate = parseOptionalExpiry(req.body?.expiry_date);
+      tag = normalizeOptionalTag(req.body?.tag);
+      tagColor = normalizeTagColor(req.body?.tag_color, 'cyan');
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
     }
-
-    insertStmt.run(label, keyHash, keyPrefix, rpmLimit, tag, tagColor, expiryDate, now);
-    importedCount++;
-  }
-
-  res.json({ imported: importedCount });
-});
-
-app.patch('/admin/api/client-keys/:id', requireAdmin, (req, res) => {
-  const id = Number(req.params.id);
-  const k = db.prepare('SELECT * FROM client_api_keys WHERE id = ?').get(id) as unknown as ClientKeyRow | undefined;
-  if (!k) return res.status(404).json({ detail: 'Client API key not found' });
-  const label = req.body?.label !== undefined ? String(req.body.label).trim() : k.label;
-  const rpm =
-    req.body?.rpm_limit !== undefined
-      ? Number(req.body.rpm_limit) > 0
-        ? Number(req.body.rpm_limit)
-        : null
-      : k.rpm_limit;
-  let nextTag = k.tag;
-  let nextTagColor = k.tag_color || 'cyan';
-  let nextExpiry = k.expiry_date;
-  try {
-    if (req.body?.clear_tag) {
-      nextTag = null;
-    } else if (req.body?.tag !== undefined) {
-      nextTag = normalizeOptionalTag(req.body.tag);
+    if (expiryDate && Date.parse(expiryDate) <= Date.now()) {
+      return res.status(400).json({ detail: 'expiry_date must be in the future.' });
     }
-    if (req.body?.tag_color !== undefined) {
-      nextTagColor = normalizeTagColor(req.body.tag_color, nextTagColor);
-    }
-    if (req.body?.clear_expiry) {
-      nextExpiry = null;
-    } else if (req.body?.expiry_date !== undefined) {
-      nextExpiry = parseOptionalExpiry(req.body.expiry_date);
-    }
-  } catch (err) {
-    return res.status(400).json({ detail: (err as Error).message });
-  }
-  const revoked = req.body?.revoked !== undefined ? (req.body.revoked ? 1 : 0) : k.revoked;
-  if (revoked === 0 && nextExpiry && Date.parse(nextExpiry) <= Date.now()) {
-    return res.status(400).json({
-      detail: 'Cannot restore an expired key without setting a future expiry_date or clearing it.',
+    const rawSecret = `sk-agent-${crypto.randomBytes(18).toString('base64url')}`;
+    const keyPrefix = `${rawSecret.slice(0, 15)}...${rawSecret.slice(-4)}`;
+    const rpmLimit = req.body?.rpm_limit ? Number(req.body.rpm_limit) : null;
+    const info = await dbRun(
+      'INSERT INTO client_api_keys (label, key_hash, key_prefix, rpm_limit, tag, tag_color, expiry_date, revoked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)',
+      label,
+      hashClientKey(rawSecret),
+      keyPrefix,
+      rpmLimit,
+      tag,
+      tagColor,
+      expiryDate,
+      nowIso()
+    );
+    res.json({
+      id: Number(info.lastInsertRowid),
+      label,
+      raw_key: rawSecret,
+      key_prefix: keyPrefix,
+      rpm_limit: rpmLimit,
+      tag,
+      tag_color: tagColor,
+      expiry_date: expiryDate,
     });
-  }
-  db.prepare(
-    'UPDATE client_api_keys SET label = ?, rpm_limit = ?, tag = ?, tag_color = ?, expiry_date = ?, revoked = ? WHERE id = ?'
-  ).run(label, rpm, nextTag, nextTagColor, nextExpiry, revoked, id);
-  res.json({ updated: true });
-});
+  })
+);
 
-app.delete('/admin/api/client-keys/:id', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM client_api_keys WHERE id = ?').run(Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ detail: 'Client API key not found' });
-  res.json({ deleted: true });
-});
+app.post(
+  '/admin/api/client-keys/import',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const items = req.body?.keys || req.body;
+    if (!Array.isArray(items)) {
+      return res.status(400).json({
+        detail: 'Import payload must be a JSON array of keys or an object with a "keys" array.',
+      });
+    }
 
-app.get('/admin/api/logs', requireAdmin, (req, res) => {
-  const limit = Math.min(500, Math.max(1, Number(req.query.limit || 100)));
-  const rows = db
-    .prepare('SELECT * FROM request_logs ORDER BY id DESC LIMIT ?')
-    .all(limit) as unknown as Array<Record<string, unknown>>;
-  res.json(
-    rows.map((r) => ({
-      ...r,
-      has_tool_calls: r.has_tool_calls === 1,
-      fallback_used: r.fallback_used === 1,
-    }))
-  );
-});
+    let importedCount = 0;
+    const now = nowIso();
+    for (const item of items) {
+      const label = String(item?.label || '').trim();
+      if (!label) continue;
+      const rawSecret =
+        String(item?.api_key || item?.raw_key || '').trim() ||
+        `sk-agent-${crypto.randomBytes(18).toString('base64url')}`;
+      const keyHash = hashClientKey(rawSecret);
+      const existing = await dbGet('SELECT id FROM client_api_keys WHERE key_hash = ?', keyHash);
+      if (existing) continue;
 
-app.delete('/admin/api/logs', requireAdmin, (_req, res) => {
-  db.prepare('DELETE FROM request_logs').run();
-  res.json({ cleared: true });
-});
+      const keyPrefix = `${rawSecret.slice(0, 15)}...${rawSecret.slice(-4)}`;
+      const rpmLimit = item?.rpm_limit ? Number(item.rpm_limit) : null;
+      let expiryDate: string | null = null;
+      let tag: string | null = null;
+      let tagColor = 'cyan';
+      try {
+        expiryDate = parseOptionalExpiry(item?.expiry_date);
+        tag = normalizeOptionalTag(item?.tag);
+        tagColor = normalizeTagColor(item?.tag_color, 'cyan');
+      } catch {
+        // ignore
+      }
+
+      await dbRun(
+        'INSERT INTO client_api_keys (label, key_hash, key_prefix, rpm_limit, tag, tag_color, expiry_date, revoked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)',
+        label,
+        keyHash,
+        keyPrefix,
+        rpmLimit,
+        tag,
+        tagColor,
+        expiryDate,
+        now
+      );
+      importedCount++;
+    }
+
+    res.json({ imported: importedCount });
+  })
+);
+
+app.patch(
+  '/admin/api/client-keys/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const k = await dbGet<ClientKeyRow>('SELECT * FROM client_api_keys WHERE id = ?', id);
+    if (!k) return res.status(404).json({ detail: 'Client API key not found' });
+    const label = req.body?.label !== undefined ? String(req.body.label).trim() : k.label;
+    const rpm =
+      req.body?.rpm_limit !== undefined
+        ? Number(req.body.rpm_limit) > 0
+          ? Number(req.body.rpm_limit)
+          : null
+        : k.rpm_limit;
+    let nextTag = k.tag;
+    let nextTagColor = k.tag_color || 'cyan';
+    let nextExpiry = k.expiry_date;
+    try {
+      if (req.body?.clear_tag) {
+        nextTag = null;
+      } else if (req.body?.tag !== undefined) {
+        nextTag = normalizeOptionalTag(req.body.tag);
+      }
+      if (req.body?.tag_color !== undefined) {
+        nextTagColor = normalizeTagColor(req.body.tag_color, nextTagColor);
+      }
+      if (req.body?.clear_expiry) {
+        nextExpiry = null;
+      } else if (req.body?.expiry_date !== undefined) {
+        nextExpiry = parseOptionalExpiry(req.body.expiry_date);
+      }
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
+    }
+    const revoked = req.body?.revoked !== undefined ? (req.body.revoked ? 1 : 0) : k.revoked;
+    if (revoked === 0 && nextExpiry && Date.parse(nextExpiry) <= Date.now()) {
+      return res.status(400).json({
+        detail: 'Cannot restore an expired key without setting a future expiry_date or clearing it.',
+      });
+    }
+    await dbRun(
+      'UPDATE client_api_keys SET label = ?, rpm_limit = ?, tag = ?, tag_color = ?, expiry_date = ?, revoked = ? WHERE id = ?',
+      label,
+      rpm,
+      nextTag,
+      nextTagColor,
+      nextExpiry,
+      revoked,
+      id
+    );
+    res.json({ updated: true });
+  })
+);
+
+app.delete(
+  '/admin/api/client-keys/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const info = await dbRun('DELETE FROM client_api_keys WHERE id = ?', Number(req.params.id));
+    if (info.changes === 0) return res.status(404).json({ detail: 'Client API key not found' });
+    res.json({ deleted: true });
+  })
+);
+
+app.get(
+  '/admin/api/logs',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit || 100)));
+    const rows = await dbAll<Record<string, unknown>>(
+      'SELECT * FROM request_logs ORDER BY id DESC LIMIT ?',
+      limit
+    );
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        has_tool_calls: r.has_tool_calls === 1,
+        fallback_used: r.fallback_used === 1,
+      }))
+    );
+  })
+);
+
+app.delete(
+  '/admin/api/logs',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    await dbRun('DELETE FROM request_logs');
+    res.json({ cleared: true });
+  })
+);
 
 app.post('/admin/api/tools/sanitize-preview', requireAdmin, (req, res) => {
   const schemaObj = (req.body?.schema_obj || {}) as Record<string, unknown>;
@@ -3385,33 +4100,40 @@ app.post('/admin/api/tools/sanitize-preview', requireAdmin, (req, res) => {
 // Public Agent Gateway Endpoints (/v1/models, /v1/chat/completions, /v1/messages)
 // ---------------------------------------------------------------------------
 
-app.get('/v1/models', (_req, res) => {
-  const aliases = db
-    .prepare('SELECT * FROM model_aliases WHERE enabled = 1 ORDER BY alias_name ASC')
-    .all() as unknown as AliasRow[];
-  const data = aliases.map((a) => {
-    const routes = db
-      .prepare('SELECT max_context_tokens FROM alias_routes WHERE alias_id = ?')
-      .all(a.id) as unknown as Array<{ max_context_tokens: number | null }>;
-    const maxCtx = Math.max(
-      a.max_context_tokens,
-      ...routes.map((r) => r.max_context_tokens || 0)
-    );
-    return {
-      id: a.alias_name,
-      object: 'model',
-      created: Math.floor(Date.parse(a.created_at) / 1000) || Math.floor(Date.now() / 1000),
-      owned_by: 'nexusgate',
-      description: a.description,
-      context_length: maxCtx,
-      supports_function_calling: a.supports_function_calling === 1,
-    };
-  });
-  res.json({ object: 'list', data });
-});
+app.get(
+  '/v1/models',
+  asyncHandler(async (_req, res) => {
+    const [aliases, allRoutes] = await Promise.all([
+      dbAll<AliasRow>('SELECT * FROM model_aliases WHERE enabled = 1 ORDER BY alias_name ASC'),
+      dbAll<{ alias_id: number; max_context_tokens: number | null }>(
+        'SELECT alias_id, max_context_tokens FROM alias_routes'
+      ),
+    ]);
+    const routeCtxMap = new Map<number, number[]>();
+    for (const r of allRoutes) {
+      const list = routeCtxMap.get(r.alias_id) || [];
+      list.push(r.max_context_tokens || 0);
+      routeCtxMap.set(r.alias_id, list);
+    }
+    const data = aliases.map((a) => {
+      const routeCtx = routeCtxMap.get(a.id) || [];
+      const maxCtx = Math.max(a.max_context_tokens, ...routeCtx);
+      return {
+        id: a.alias_name,
+        object: 'model',
+        created: Math.floor(Date.parse(a.created_at) / 1000) || Math.floor(Date.now() / 1000),
+        owned_by: 'nexusgate',
+        description: a.description,
+        context_length: maxCtx,
+        supports_function_calling: a.supports_function_calling === 1,
+      };
+    });
+    res.json({ object: 'list', data });
+  })
+);
 
 app.post('/v1/chat/completions', async (req, res) => {
-  const clientKey = authenticateClientKey(req, res);
+  const clientKey = await authenticateClientKey(req, res);
   if (!clientKey) return;
 
   const payload = (req.body || {}) as Record<string, unknown>;
@@ -3430,7 +4152,7 @@ app.post('/v1/chat/completions', async (req, res) => {
       const choices = (respJson.choices as Array<Record<string, unknown>>) || [{}];
       const msg = (choices[0]?.message as Record<string, unknown>) || {};
       const detectedTools = hasTools || (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0);
-      recordTelemetry({
+      await recordTelemetry({
         clientKeyId: clientKey.id,
         clientKeyLabel: clientKey.label,
         endpoint: '/v1/chat/completions',
@@ -3475,7 +4197,7 @@ app.post('/v1/chat/completions', async (req, res) => {
       }
       res.write('data: [DONE]\n\n');
     } finally {
-      recordTelemetry({
+      await recordTelemetry({
         clientKeyId: clientKey.id,
         clientKeyLabel: clientKey.label,
         endpoint: '/v1/chat/completions',
@@ -3496,7 +4218,7 @@ app.post('/v1/chat/completions', async (req, res) => {
   } catch (err) {
     const rErr = err instanceof RoutingError ? err : new RoutingError(500, (err as Error).message);
     const cleanMsg = cleanErrorMessage(rErr.message);
-    recordTelemetry({
+    await recordTelemetry({
       clientKeyId: clientKey.id,
       clientKeyLabel: clientKey.label,
       endpoint: '/v1/chat/completions',
@@ -3518,7 +4240,7 @@ app.post('/v1/chat/completions', async (req, res) => {
 });
 
 app.post('/v1/messages', async (req, res) => {
-  const clientKey = authenticateClientKey(req, res);
+  const clientKey = await authenticateClientKey(req, res);
   if (!clientKey) return;
 
   const antPayload = (req.body || {}) as Record<string, unknown>;
@@ -3540,7 +4262,7 @@ app.post('/v1/messages', async (req, res) => {
         ((antResp.content as Array<Record<string, unknown>>) || []).some(
           (b) => b.type === 'tool_use'
         );
-      recordTelemetry({
+      await recordTelemetry({
         clientKeyId: clientKey.id,
         clientKeyLabel: clientKey.label,
         endpoint: '/v1/messages',
@@ -3595,7 +4317,7 @@ app.post('/v1/messages', async (req, res) => {
         res.write(frame);
       }
     } finally {
-      recordTelemetry({
+      await recordTelemetry({
         clientKeyId: clientKey.id,
         clientKeyLabel: clientKey.label,
         endpoint: '/v1/messages',
@@ -3616,7 +4338,7 @@ app.post('/v1/messages', async (req, res) => {
   } catch (err) {
     const rErr = err instanceof RoutingError ? err : new RoutingError(500, (err as Error).message);
     const cleanMsg = cleanErrorMessage(rErr.message);
-    recordTelemetry({
+    await recordTelemetry({
       clientKeyId: clientKey.id,
       clientKeyLabel: clientKey.label,
       endpoint: '/v1/messages',
@@ -3645,6 +4367,9 @@ app.post('/v1/messages', async (req, res) => {
 // ---------------------------------------------------------------------------
 
 async function startServer() {
+  await initDatabase();
+  console.log(`Database initialized (${dbEngine})`);
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -3665,4 +4390,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Failed to start NexusGate server:', err);
+  process.exit(1);
+});

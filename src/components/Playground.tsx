@@ -688,13 +688,15 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
   };
 
   return (
-    <div className="flex-1 bg-[#090b10] text-slate-100">
+    <div className="flex-1 bg-slate-50 dark:bg-[#090b10] text-slate-900 dark:text-slate-100 transition-colors duration-150">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
         {/* Top Context Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-xl font-semibold text-white">API Playground</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-white">
+              API Playground
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
               Test live requests against your gateway&apos;s OpenAI and Anthropic adapters with optional SSE streaming and tool schemas.
             </p>
           </div>
@@ -702,9 +704,9 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
             <button
               type="button"
               onClick={() => onNavigate('console')}
-              className="px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
-              <KeyRound className="w-3.5 h-3.5 text-cyan-400" />
+              <KeyRound className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
               <span>Manage Keys &amp; Aliases</span>
             </button>
           </div>
@@ -712,18 +714,20 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT CONFIGURATION RAIL */}
-          <aside className="lg:col-span-4 bg-[#0f131c] border border-slate-800 rounded-xl p-5 space-y-4">
+          <aside className="lg:col-span-4 bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
             {/* Protocol Segmented Switch */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-300">Endpoint Protocol</label>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#090b10] border border-slate-800">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Endpoint Protocol
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setProtocol('openai')}
                   className={`py-2 px-2.5 rounded-md text-xs font-medium transition whitespace-nowrap cursor-pointer ${
                     protocol === 'openai'
-                      ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-slate-300 dark:border-slate-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   OpenAI /v1/chat
@@ -733,8 +737,8 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   onClick={() => setProtocol('anthropic')}
                   className={`py-2 px-2.5 rounded-md text-xs font-medium transition whitespace-nowrap cursor-pointer ${
                     protocol === 'anthropic'
-                      ? 'bg-[#151b27] text-amber-300 border border-slate-700'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-[#151b27] text-amber-700 dark:text-amber-300 border border-slate-300 dark:border-slate-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   Claude /v1/messages
@@ -745,13 +749,15 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
             {/* Client API Key */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-300">Agent API Key</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Agent API Key
+                </label>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={quickCreatePlaygroundKey}
                     disabled={generatingKey}
-                    className="text-[11px] text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+                    className="text-[11px] text-amber-700 dark:text-amber-300 hover:text-amber-600 dark:hover:text-amber-200 flex items-center gap-1 cursor-pointer"
                   >
                     <KeyRound className="w-3 h-3" />
                     <span>{generatingKey ? 'Generating...' : 'Auto-fill Key'}</span>
@@ -759,7 +765,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   <button
                     type="button"
                     onClick={() => onNavigate('console')}
-                    className="text-[11px] text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                    className="text-[11px] text-cyan-700 dark:text-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-300 cursor-pointer"
                   >
                     Get key in Console
                   </button>
@@ -771,12 +777,12 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   value={apiKey}
                   onChange={(e) => handleApiKeyChange(e.target.value)}
                   placeholder="sk-agent-..."
-                  className="w-full px-3 py-2 pr-14 rounded-lg bg-[#090b10] border border-slate-700 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full px-3 py-2 pr-14 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                 />
                 <button
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1 cursor-pointer"
                 >
                   {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -786,12 +792,14 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
             {/* Model Alias */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-300">Model Alias</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Model Alias
+                </label>
                 <button
                   type="button"
                   onClick={fetchModels}
                   disabled={loadingModels}
-                  className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                  className="text-[11px] text-cyan-700 dark:text-cyan-400 hover:text-cyan-600 dark:hover:text-cyan-300 flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className={`w-3 h-3 ${loadingModels ? 'animate-spin' : ''}`} />
                   <span>Load /v1/models</span>
@@ -802,9 +810,9 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                 value={modelAlias}
                 onChange={(e) => setModelAlias(e.target.value)}
                 placeholder="agent-smart"
-                className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
               />
-              {modelsError && <p className="text-[11px] text-rose-400">{modelsError}</p>}
+              {modelsError && <p className="text-[11px] text-rose-600 dark:text-rose-400">{modelsError}</p>}
               {availableModels.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {availableModels.map((m) => (
@@ -814,8 +822,8 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                       onClick={() => setModelAlias(m.id)}
                       className={`px-2 py-1 rounded text-[11px] font-mono border transition cursor-pointer ${
                         modelAlias === m.id
-                          ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300'
-                          : 'bg-[#090b10] border-slate-800 text-slate-400 hover:text-slate-200'
+                          ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-400 dark:border-cyan-500/50 text-cyan-800 dark:text-cyan-300'
+                          : 'bg-slate-50 dark:bg-[#090b10] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
                       {m.id}
@@ -829,20 +837,22 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <label className="text-xs font-medium text-slate-300">System Prompt</label>
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    System Prompt
+                  </label>
                   {systemPromptApplied ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 bg-emerald-950/50 border border-emerald-800/60 px-1.5 py-0.5 rounded">
+                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800/60 px-1.5 py-0.5 rounded">
                       <Check className="w-3 h-3" />
                       <span>Active / সাবমিট হয়েছে</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[10px] text-amber-300 bg-amber-950/50 border border-amber-800/60 px-1.5 py-0.5 rounded">
+                    <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/60 px-1.5 py-0.5 rounded">
                       <span>Unsaved edit</span>
                     </span>
                   )}
                 </div>
                 {systemPromptFeedback && (
-                  <span className="text-[11px] text-cyan-300 font-medium">
+                  <span className="text-[11px] text-cyan-700 dark:text-cyan-300 font-medium">
                     {systemPromptFeedback}
                   </span>
                 )}
@@ -861,7 +871,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   }
                 }}
                 placeholder="Optional system instructions"
-                className="w-full px-3 py-2 rounded-lg bg-[#090b10] border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-cyan-500"
               />
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex items-center gap-1.5">
@@ -877,7 +887,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                     type="button"
                     onClick={applyAndResetThread}
                     title="Apply system prompt and reset conversation for a clean start"
-                    className="px-2.5 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 hover:text-white transition cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
                   >
                     <span>Apply &amp; New Thread</span>
                   </button>
@@ -890,7 +900,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                       setSystemPromptApplied(true);
                       applySystemPrompt();
                     }}
-                    className="px-2 py-1 rounded bg-[#090b10] hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+                    className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-[#090b10] dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
                   >
                     Reset
                   </button>
@@ -901,7 +911,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                       setSystemPromptApplied(true);
                       applySystemPrompt();
                     }}
-                    className="px-2 py-1 rounded bg-[#090b10] hover:bg-rose-950/40 border border-slate-800 text-slate-400 hover:text-rose-300 cursor-pointer"
+                    className="px-2 py-1 rounded bg-slate-100 hover:bg-rose-50 dark:bg-[#090b10] dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
                   >
                     Clear
                   </button>
@@ -912,7 +922,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
             {/* Parameters */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="block text-xs text-slate-300 tabular-nums">
+                <label className="block text-xs text-slate-700 dark:text-slate-300 tabular-nums">
                   Temperature ({temperature.toFixed(1)})
                 </label>
                 <input
@@ -922,39 +932,39 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   step={0.1}
                   value={temperature}
                   onChange={(e) => setTemperature(Number(e.target.value))}
-                  className="w-full accent-cyan-500"
+                  className="w-full accent-cyan-600 dark:accent-cyan-500"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs text-slate-300">Max Tokens</label>
+                <label className="block text-xs text-slate-700 dark:text-slate-300">Max Tokens</label>
                 <input
                   type="number"
                   min={64}
                   max={32768}
                   value={maxTokens}
                   onChange={(e) => setMaxTokens(Number(e.target.value) || 1024)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#090b10] border border-slate-700 text-xs font-mono text-white tabular-nums"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-xs font-mono text-slate-900 dark:text-white tabular-nums"
                 />
               </div>
             </div>
 
-            <div className="space-y-2.5 pt-2 border-t border-slate-800">
-              <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+            <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={streamMode}
                   onChange={(e) => setStreamMode(e.target.checked)}
-                  className="rounded bg-slate-900 border-slate-600 text-cyan-500"
+                  className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-600 dark:text-cyan-500"
                 />
                 <span>Stream SSE Deltas (stream: true)</span>
               </label>
 
-              <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeSampleTool}
                   onChange={(e) => setIncludeSampleTool(e.target.checked)}
-                  className="rounded bg-slate-900 border-slate-600 text-cyan-500"
+                  className="rounded bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-cyan-600 dark:text-cyan-500"
                 />
                 <span>Attach sample weather tool schema</span>
               </label>
@@ -962,17 +972,17 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
           </aside>
 
           {/* RIGHT CONVERSATION & INSPECTOR PANEL */}
-          <section className="lg:col-span-8 bg-[#0f131c] border border-slate-800 rounded-xl flex flex-col min-h-[600px]">
+          <section className="lg:col-span-8 bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col min-h-[600px]">
             {/* Inspector Top Bar */}
-            <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-1 bg-[#090b10] p-1 rounded-lg border border-slate-800">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#090b10] p-1 rounded-lg border border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setInspectorTab('chat')}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     inspectorTab === 'chat'
-                      ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-slate-300 dark:border-slate-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
@@ -983,8 +993,8 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   onClick={() => setInspectorTab('raw')}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     inspectorTab === 'raw'
-                      ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-slate-300 dark:border-slate-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <Code2 className="w-3.5 h-3.5" />
@@ -995,8 +1005,8 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   onClick={() => setInspectorTab('curl')}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
                     inspectorTab === 'curl'
-                      ? 'bg-[#151b27] text-cyan-300 border border-slate-700'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-white dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-slate-300 dark:border-slate-700 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   cURL
@@ -1004,11 +1014,13 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
               </div>
 
               {/* Real Telemetry Summary */}
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                 {metrics.status !== null && (
                   <span
                     className={
-                      metrics.status < 300 ? 'text-emerald-400' : 'text-rose-400'
+                      metrics.status < 300
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
                     }
                   >
                     HTTP {metrics.status}
@@ -1031,7 +1043,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                         mode: '-',
                       });
                     }}
-                    className="text-slate-400 hover:text-rose-300 flex items-center gap-1 font-sans cursor-pointer"
+                    className="text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 flex items-center gap-1 font-sans cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Clear</span>
@@ -1045,18 +1057,20 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
               {inspectorTab === 'chat' && (
                 <>
                   {systemPrompt.trim() && (
-                    <div className="rounded-lg p-3 bg-[#151b27]/80 border border-cyan-800/40 text-xs flex items-start justify-between gap-3">
+                    <div className="rounded-lg p-3 bg-slate-50 dark:bg-[#151b27]/80 border border-cyan-200 dark:border-cyan-800/40 text-xs flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-700/50">
+                          <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950 text-cyan-800 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-700/50">
                             Active System Prompt
                           </span>
-                          <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-medium">
+                          <span className="text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1 font-medium">
                             <Check className="w-3 h-3" />
                             <span>Included in request payload</span>
                           </span>
                         </div>
-                        <p className="text-slate-300 font-mono text-[11px] whitespace-pre-wrap">{systemPrompt}</p>
+                        <p className="text-slate-700 dark:text-slate-300 font-mono text-[11px] whitespace-pre-wrap">
+                          {systemPrompt}
+                        </p>
                       </div>
                     </div>
                   )}
@@ -1064,10 +1078,10 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   {turns.length === 0 ? (
                     <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center space-y-4 py-8">
                       <div className="space-y-1.5">
-                        <div className="text-sm font-medium text-white">
+                        <div className="text-sm font-medium text-slate-900 dark:text-white">
                           Ready to test {protocol === 'openai' ? '/v1/chat/completions' : '/v1/messages'}
                         </div>
-                        <p className="text-xs text-slate-400 max-w-md">
+                        <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md">
                           Enter a prompt below or click a quick test prompt to verify routing, token accounting, and SSE streaming.
                         </p>
                       </div>
@@ -1077,7 +1091,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                           onClick={() =>
                             sendPrompt('Reply with a 2-sentence confirmation that the gateway routed this prompt.')
                           }
-                          className="px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
                         >
                           Quick connectivity ping
                         </button>
@@ -1087,7 +1101,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                             setIncludeSampleTool(true);
                             setPromptInput('What is the weather in Dhaka right now? Use the weather tool.');
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
                         >
                           Prepare tool-call prompt
                         </button>
@@ -1099,13 +1113,13 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                         key={turn.id}
                         className={`rounded-lg p-3.5 border text-sm leading-relaxed ${
                           turn.role === 'user'
-                            ? 'bg-[#151b27] border-slate-700/80 text-slate-100 ml-8'
+                            ? 'bg-slate-100 dark:bg-[#151b27] border-slate-300 dark:border-slate-700/80 text-slate-900 dark:text-slate-100 ml-8'
                             : turn.error
-                            ? 'bg-rose-950/35 border-rose-800/70 text-rose-200 mr-8'
-                            : 'bg-[#090b10] border-slate-800 text-slate-200 mr-8'
+                            ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/70 text-rose-800 dark:text-rose-200 mr-8'
+                            : 'bg-slate-50 dark:bg-[#090b10] border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 mr-8'
                         }`}
                       >
-                        <div className="text-[11px] font-medium text-slate-400 mb-1.5">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                           {turn.role === 'user'
                             ? 'User'
                             : turn.error
@@ -1116,12 +1130,12 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                           {turn.content || (running ? 'Streaming...' : '')}
                         </div>
                         {turn.error && turn.content.includes('Invalid or revoked client API key') && (
-                          <div className="mt-3 pt-2.5 border-t border-rose-800/40 flex items-center gap-2">
+                          <div className="mt-3 pt-2.5 border-t border-rose-200 dark:border-rose-800/40 flex items-center gap-2">
                             <button
                               type="button"
                               onClick={quickCreatePlaygroundKey}
                               disabled={generatingKey}
-                              className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                              className="px-2.5 py-1 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-500/40 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                             >
                               <KeyRound className="w-3 h-3" />
                               <span>{generatingKey ? 'Generating...' : 'Auto-fill Active Key'}</span>
@@ -1129,24 +1143,24 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                             <button
                               type="button"
                               onClick={() => onNavigate('console')}
-                              className="text-xs text-cyan-300 hover:underline cursor-pointer"
+                              className="text-xs text-cyan-700 dark:text-cyan-300 hover:underline cursor-pointer"
                             >
                               Open Admin Console
                             </button>
                           </div>
                         )}
                         {turn.toolCalls && turn.toolCalls.length > 0 && (
-                          <div className="mt-3 space-y-2 pt-2.5 border-t border-slate-800">
+                          <div className="mt-3 space-y-2 pt-2.5 border-t border-slate-200 dark:border-slate-800">
                             {turn.toolCalls.map((tc, idx) => (
                               <div
                                 key={idx}
-                                className="p-2.5 rounded bg-[#0f131c] border border-indigo-500/30 text-xs font-mono"
+                                className="p-2.5 rounded bg-white dark:bg-[#0f131c] border border-indigo-200 dark:border-indigo-500/30 text-xs font-mono"
                               >
-                                <div className="text-indigo-300 flex items-center gap-1.5 mb-1">
+                                <div className="text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5 mb-1">
                                   <Wrench className="w-3.5 h-3.5" />
                                   <span>{tc.name}</span>
                                 </div>
-                                <pre className="text-slate-300 overflow-x-auto whitespace-pre-wrap">
+                                <pre className="text-slate-700 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap">
                                   {tc.argumentsText}
                                 </pre>
                               </div>
@@ -1160,7 +1174,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
               )}
 
               {inspectorTab === 'raw' && (
-                <pre className="p-4 rounded-lg bg-[#090b10] border border-slate-800 text-xs font-mono text-slate-300 overflow-auto max-h-[410px] whitespace-pre-wrap">
+                <pre className="p-4 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-300 overflow-auto max-h-[410px] whitespace-pre-wrap">
                   {rawOutput || 'Send a request to inspect the raw JSON or SSE response frames.'}
                 </pre>
               )}
@@ -1168,7 +1182,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
               {inspectorTab === 'curl' && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-slate-600 dark:text-slate-400">
                       Equivalent cURL command for your current Playground settings
                     </span>
                     <button
@@ -1178,17 +1192,17 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                         setCopiedCurl(true);
                         window.setTimeout(() => setCopiedCurl(false), 1500);
                       }}
-                      className="px-2.5 py-1 rounded bg-[#151b27] hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                      className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
                     >
                       {copiedCurl ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
                       <span>{copiedCurl ? 'Copied' : 'Copy cURL'}</span>
                     </button>
                   </div>
-                  <pre className="p-4 rounded-lg bg-[#090b10] border border-slate-800 text-xs font-mono text-cyan-300 overflow-auto max-h-[380px]">
+                  <pre className="p-4 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 text-xs font-mono text-cyan-700 dark:text-cyan-300 overflow-auto max-h-[380px]">
                     {curlSnippet}
                   </pre>
                 </div>
@@ -1201,7 +1215,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                 e.preventDefault();
                 sendPrompt();
               }}
-              className="p-4 border-t border-slate-800 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end"
+              className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end"
             >
               <textarea
                 rows={2}
@@ -1214,7 +1228,7 @@ export default function Playground({ liveOrigin, onNavigate }: PlaygroundProps) 
                   }
                 }}
                 placeholder="Write a message to send through NexusGate (Ctrl/Cmd + Enter to send)..."
-                className="flex-1 px-3.5 py-2.5 rounded-lg bg-[#090b10] border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500 resize-none"
+                className="flex-1 px-3.5 py-2.5 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500 resize-none"
               />
               {running ? (
                 <button
