@@ -291,6 +291,28 @@ async function initDatabase(): Promise<void> {
       total_triggers INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS ai_agents (
+      id ${PK},
+      slug TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT 'Assistant',
+      model_alias TEXT NOT NULL DEFAULT 'agent-smart',
+      system_prompt TEXT NOT NULL DEFAULT '',
+      temperature REAL NOT NULL DEFAULT 0.7,
+      max_tokens INTEGER NOT NULL DEFAULT 2048,
+      tools_json TEXT NOT NULL DEFAULT '[]',
+      skills_json TEXT NOT NULL DEFAULT '[]',
+      connectors_json TEXT NOT NULL DEFAULT '[]',
+      starter_prompts_json TEXT NOT NULL DEFAULT '[]',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      total_runs INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      last_run_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   if (IS_POSTGRES) {
@@ -300,6 +322,8 @@ async function initDatabase(): Promise<void> {
       ALTER TABLE client_api_keys ADD COLUMN IF NOT EXISTS tag_color TEXT NOT NULL DEFAULT 'cyan';
       ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS events_json TEXT NOT NULL DEFAULT '["key_cooldown","error_spike","unauthorized_access"]';
       ALTER TABLE webhooks ADD COLUMN IF NOT EXISTS last_event TEXT;
+      ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS skills_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE ai_agents ADD COLUMN IF NOT EXISTS connectors_json TEXT NOT NULL DEFAULT '[]';
     `);
   } else {
     const cols = await dbAll<{ name: string }>('PRAGMA table_info(client_api_keys)');
@@ -323,6 +347,15 @@ async function initDatabase(): Promise<void> {
     }
     if (!whColNames.has('last_event')) {
       await dbExec('ALTER TABLE webhooks ADD COLUMN last_event TEXT;');
+    }
+
+    const agentCols = await dbAll<{ name: string }>('PRAGMA table_info(ai_agents)');
+    const agentColNames = new Set(agentCols.map((c) => c.name));
+    if (!agentColNames.has('skills_json')) {
+      await dbExec("ALTER TABLE ai_agents ADD COLUMN skills_json TEXT NOT NULL DEFAULT '[]';");
+    }
+    if (!agentColNames.has('connectors_json')) {
+      await dbExec("ALTER TABLE ai_agents ADD COLUMN connectors_json TEXT NOT NULL DEFAULT '[]';");
     }
   }
 
@@ -447,6 +480,66 @@ async function initDatabase(): Promise<void> {
       await ensureRoute('agent-fast', aionId, 'aion-labs/aion-2.0', 3);
       await ensureRoute('agent-smart', aionId, 'aion-labs/aion-2.0', 3);
       await ensureRoute('agent-thard', aionId, 'aion-labs/aion-2.0', 3);
+    }
+
+    // Seed starter AI Agents only when ai_agents table is empty
+    const agentCountRow = await dbGet<{ cnt: number | string }>(
+      'SELECT COUNT(*) AS cnt FROM ai_agents'
+    );
+    if (Number(agentCountRow?.cnt ?? 0) === 0) {
+      const seededAt = new Date().toISOString();
+      await dbRun(
+        `INSERT INTO ai_agents (
+          slug, name, description, role, model_alias, system_prompt,
+          temperature, max_tokens, tools_json, starter_prompts_json,
+          enabled, total_runs, total_tokens, last_run_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (slug) DO NOTHING`,
+        'nexus-architect',
+        'Nexus Architect',
+        'Senior backend & infrastructure architect tuned for API design, debugging, and resilient cloud deployments.',
+        'Systems Architect',
+        'agent-smart',
+        'You are Nexus Architect, a pragmatic senior systems and backend engineer inside NexusGate. Give crisp, production-ready guidance with explicit failure modes, security boundaries, and minimal concise examples.',
+        0.4,
+        2048,
+        '[]',
+        JSON.stringify([
+          'Design a rate-limit fallback strategy for 3 free-tier LLM providers.',
+          'Audit an OpenAI-to-Anthropic streaming proxy for tool call edge cases.',
+        ]),
+        1,
+        0,
+        0,
+        null,
+        seededAt,
+        seededAt
+      );
+      await dbRun(
+        `INSERT INTO ai_agents (
+          slug, name, description, role, model_alias, system_prompt,
+          temperature, max_tokens, tools_json, starter_prompts_json,
+          enabled, total_runs, total_tokens, last_run_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (slug) DO NOTHING`,
+        'support-triage',
+        'Gateway Support Triage',
+        'Bilingual customer & developer support specialist that diagnoses HTTP 400/401/429 gateway responses clearly.',
+        'Support Specialist',
+        'agent-smart',
+        'You are Gateway Support Triage for NexusGate AI API Gateway. Diagnose developer integration issues (OpenAI SDK, Claude Code, Cursor, Cline), explain root causes clearly, and match the user language (English or Bengali) automatically.',
+        0.6,
+        1536,
+        '[]',
+        JSON.stringify([
+          'Why am I getting HTTP 429 on Groq and how does key cooldown recover?',
+          'আমার Cursor IDE তে NexusGate সেটআপ করার ধাপগুলো বলো।',
+        ]),
+        1,
+        0,
+        0,
+        null,
+        seededAt,
+        seededAt
+      );
     }
   } catch (err) {
     console.error('Startup route repair error:', err);
@@ -3341,6 +3434,309 @@ app.get(
   })
 );
 
+app.get(
+  '/admin/api/alerts',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const rawErrorThreshold = Number(req.query.error_rate_threshold);
+    const errorRateThreshold = Number.isFinite(rawErrorThreshold)
+      ? Math.min(100, Math.max(1, rawErrorThreshold))
+      : 10;
+
+    const rawRpmThreshold = Number(req.query.rpm_threshold_pct);
+    const rpmThresholdPct = Number.isFinite(rawRpmThreshold)
+      ? Math.min(100, Math.max(10, rawRpmThreshold))
+      : 70;
+
+    const nowMs = Date.now();
+    const recentCutoffIso = new Date(nowMs - 3600_000).toISOString();
+
+    const [providers, providerKeys, clientKeys, overallStatsMap, recentProviderRows] =
+      await Promise.all([
+        dbAll<ProviderRow>('SELECT * FROM providers ORDER BY id ASC'),
+        dbAll<ProviderKeyRow>('SELECT * FROM provider_keys ORDER BY id ASC'),
+        dbAll<ClientKeyRow & { created_at: string; last_used_at: string | null }>(
+          'SELECT * FROM client_api_keys ORDER BY id DESC'
+        ),
+        getProviderUsageStatsMap(),
+        dbAll<{
+          routed_provider: string;
+          total_requests: number | string;
+          error_count: number | string;
+        }>(
+          `SELECT routed_provider,
+                  COUNT(*) AS total_requests,
+                  COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS error_count
+           FROM request_logs
+           WHERE routed_provider IS NOT NULL AND created_at >= ?
+           GROUP BY routed_provider`,
+          recentCutoffIso
+        ),
+      ]);
+
+    const recentStatsMap: Record<
+      string,
+      { total_requests: number; error_count: number; error_rate: number }
+    > = {};
+    for (const r of recentProviderRows) {
+      if (!r.routed_provider) continue;
+      const tot = Number(r.total_requests || 0);
+      const err = Number(r.error_count || 0);
+      recentStatsMap[r.routed_provider] = {
+        total_requests: tot,
+        error_count: err,
+        error_rate: tot > 0 ? Math.round((err / tot) * 1000) / 10 : 0,
+      };
+    }
+
+    const providerById = new Map<number, ProviderRow>();
+    for (const p of providers) providerById.set(p.id, p);
+
+    interface AlertEntry {
+      id: string;
+      category: 'error_rate' | 'rpm_limit' | 'cooldown' | 'expiry';
+      severity: 'critical' | 'warning';
+      title: string;
+      description: string;
+      metric_label: string;
+      metric_value: string;
+      threshold_label: string;
+      resource_type: 'provider' | 'provider_key' | 'client_key';
+      resource_id: number;
+      provider_id: number | null;
+      resource_name: string;
+      detected_at: string;
+      action_hint: string;
+      metrics: Record<string, number | string | null>;
+    }
+
+    const alerts: AlertEntry[] = [];
+    const nowIsoStr = new Date(nowMs).toISOString();
+
+    // 1. Upstream Provider High Error Rates (check recent 1h window first, fallback to overall)
+    for (const p of providers) {
+      if (p.enabled !== 1) continue;
+      const recent = recentStatsMap[p.name];
+      const overall = overallStatsMap[p.name];
+      const useRecent = Boolean(recent && recent.total_requests >= 3);
+      const stats = useRecent
+        ? recent!
+        : overall && overall.total_requests >= 3
+          ? overall
+          : null;
+
+      if (stats && stats.error_rate >= errorRateThreshold) {
+        const isCritical = stats.error_rate >= Math.max(25, errorRateThreshold * 2);
+        alerts.push({
+          id: `provider-error-${p.id}`,
+          category: 'error_rate',
+          severity: isCritical ? 'critical' : 'warning',
+          title: `${p.name}: Elevated ${useRecent ? '1h ' : ''}error rate (${stats.error_rate}%)`,
+          description: `${stats.error_count} failed requests out of ${stats.total_requests} routed calls${useRecent ? ' in the last hour' : ''}.`,
+          metric_label: 'Error Rate',
+          metric_value: `${stats.error_rate}%`,
+          threshold_label: `>= ${errorRateThreshold}%`,
+          resource_type: 'provider',
+          resource_id: p.id,
+          provider_id: p.id,
+          resource_name: p.name,
+          detected_at: nowIsoStr,
+          action_hint: 'Inspect upstream keys, pause provider, or review Live Request Logs.',
+          metrics: {
+            error_rate: stats.error_rate,
+            error_count: stats.error_count,
+            total_requests: stats.total_requests,
+            window: useRecent ? '1h' : 'all_time',
+          },
+        });
+      }
+    }
+
+    // 2. Provider Keys: Active 429 Cooldowns & High Key Error Rates
+    let activeCooldownCount = 0;
+    for (const k of providerKeys) {
+      const parent = providerById.get(k.provider_id);
+      if (!parent) continue;
+      const totalReq = Number(k.total_requests || 0);
+      const totalErr = Number(k.total_errors || 0);
+      const errRate = totalReq > 0 ? Math.round((totalErr / totalReq) * 1000) / 10 : 0;
+
+      const cdMs = k.cooldown_until ? Date.parse(k.cooldown_until) : Number.NaN;
+      const cdRemaining =
+        !Number.isNaN(cdMs) && cdMs > nowMs ? Math.ceil((cdMs - nowMs) / 1000) : 0;
+
+      if (cdRemaining > 0 && k.enabled === 1) {
+        activeCooldownCount++;
+        alerts.push({
+          id: `provider-key-cooldown-${k.id}`,
+          category: 'cooldown',
+          severity: cdRemaining >= 45 ? 'critical' : 'warning',
+          title: `${parent.name} · ${k.label} in rate-limit cooldown`,
+          description: `Upstream key (${maskSecret(k.api_key)}) is temporarily paused after HTTP 429 / upstream throttling.`,
+          metric_label: 'Cooldown Left',
+          metric_value: `${cdRemaining}s`,
+          threshold_label: 'Active 429',
+          resource_type: 'provider_key',
+          resource_id: k.id,
+          provider_id: parent.id,
+          resource_name: `${parent.name} (${k.label})`,
+          detected_at: k.last_used_at || nowIsoStr,
+          action_hint: 'Add another upstream key to the pool or clear cooldown once quota resets.',
+          metrics: {
+            cooldown_seconds_remaining: cdRemaining,
+            total_requests: totalReq,
+            total_errors: totalErr,
+            error_rate: errRate,
+          },
+        });
+      } else if (k.enabled === 1 && totalReq >= 3 && errRate >= errorRateThreshold) {
+        alerts.push({
+          id: `provider-key-error-${k.id}`,
+          category: 'error_rate',
+          severity: errRate >= Math.max(25, errorRateThreshold * 2) ? 'critical' : 'warning',
+          title: `${parent.name} · ${k.label} high key error rate (${errRate}%)`,
+          description: `Key ${maskSecret(k.api_key)} recorded ${totalErr} errors across ${totalReq} upstream requests.`,
+          metric_label: 'Key Error Rate',
+          metric_value: `${errRate}%`,
+          threshold_label: `>= ${errorRateThreshold}%`,
+          resource_type: 'provider_key',
+          resource_id: k.id,
+          provider_id: parent.id,
+          resource_name: `${parent.name} (${k.label})`,
+          detected_at: k.last_used_at || nowIsoStr,
+          action_hint: 'Disable faulty key, rotate credentials, or inspect upstream quota.',
+          metrics: {
+            total_requests: totalReq,
+            total_errors: totalErr,
+            error_rate: errRate,
+          },
+        });
+      }
+    }
+
+    // 3. Client API Keys: Nearing/Exceeding RPM Limit & Upcoming Expiration
+    const rpmWatchList: Array<{
+      id: number;
+      label: string;
+      key_prefix: string;
+      tag: string | null;
+      current_rpm: number;
+      rpm_limit: number;
+      utilization_pct: number;
+      total_requests: number;
+      last_used_at: string | null;
+    }> = [];
+
+    for (const k of clientKeys) {
+      if (k.revoked === 1) continue;
+      const expMs = k.expiry_date ? Date.parse(k.expiry_date) : Number.NaN;
+      const hasExpiry = Boolean(k.expiry_date) && !Number.isNaN(expMs);
+      if (hasExpiry && expMs <= nowMs) continue;
+
+      const win = (rpmWindows.get(k.id) || []).filter((t) => nowMs - t <= 60000);
+      rpmWindows.set(k.id, win);
+      const currentRpm = win.length;
+
+      if (k.rpm_limit && k.rpm_limit > 0) {
+        const utilizationPct = Math.round((currentRpm / k.rpm_limit) * 1000) / 10;
+        rpmWatchList.push({
+          id: k.id,
+          label: k.label,
+          key_prefix: k.key_prefix,
+          tag: k.tag || null,
+          current_rpm: currentRpm,
+          rpm_limit: k.rpm_limit,
+          utilization_pct: utilizationPct,
+          total_requests: Number(k.total_requests || 0),
+          last_used_at: k.last_used_at,
+        });
+
+        if (utilizationPct >= rpmThresholdPct) {
+          const isCritical = utilizationPct >= 90;
+          alerts.push({
+            id: `client-rpm-${k.id}`,
+            category: 'rpm_limit',
+            severity: isCritical ? 'critical' : 'warning',
+            title: `${k.label} nearing RPM limit (${currentRpm}/${k.rpm_limit} RPM)`,
+            description: `Client key ${k.key_prefix} is at ${utilizationPct}% of its per-minute quota.`,
+            metric_label: 'RPM Utilization',
+            metric_value: `${utilizationPct}%`,
+            threshold_label: `>= ${rpmThresholdPct}%`,
+            resource_type: 'client_key',
+            resource_id: k.id,
+            provider_id: null,
+            resource_name: k.label,
+            detected_at: k.last_used_at || nowIsoStr,
+            action_hint: 'Raise the key RPM limit proactively or revoke if unexpected traffic.',
+            metrics: {
+              current_rpm: currentRpm,
+              rpm_limit: k.rpm_limit,
+              utilization_pct: utilizationPct,
+              total_requests: Number(k.total_requests || 0),
+            },
+          });
+        }
+      }
+
+      // Key expiring within 24 hours
+      if (hasExpiry) {
+        const secondsRemaining = Math.floor((expMs - nowMs) / 1000);
+        if (secondsRemaining > 0 && secondsRemaining <= 86400) {
+          const hoursRemaining = Math.max(1, Math.round(secondsRemaining / 3600));
+          alerts.push({
+            id: `client-expiry-${k.id}`,
+            category: 'expiry',
+            severity: secondsRemaining <= 7200 ? 'critical' : 'warning',
+            title: `${k.label} expires in ${secondsRemaining < 3600 ? `${Math.max(1, Math.ceil(secondsRemaining / 60))}m` : `${hoursRemaining}h`}`,
+            description: `Scheduled key expiry for ${k.key_prefix} at ${new Date(expMs).toISOString()}.`,
+            metric_label: 'Expires In',
+            metric_value:
+              secondsRemaining < 3600
+                ? `${Math.max(1, Math.ceil(secondsRemaining / 60))}m`
+                : `${hoursRemaining}h`,
+            threshold_label: '< 24h',
+            resource_type: 'client_key',
+            resource_id: k.id,
+            provider_id: null,
+            resource_name: k.label,
+            detected_at: nowIsoStr,
+            action_hint: 'Extend expiry date or provision a replacement sk-agent key.',
+            metrics: {
+              expires_in_seconds: secondsRemaining,
+              expiry_date: new Date(expMs).toISOString(),
+            },
+          });
+        }
+      }
+    }
+
+    const severityRank = { critical: 0, warning: 1 };
+    alerts.sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
+    rpmWatchList.sort((a, b) => b.utilization_pct - a.utilization_pct);
+
+    const criticalCount = alerts.filter((a) => a.severity === 'critical').length;
+    const warningCount = alerts.filter((a) => a.severity === 'warning').length;
+
+    res.json({
+      summary: {
+        total_alerts: alerts.length,
+        critical_count: criticalCount,
+        warning_count: warningCount,
+        monitored_rpm_keys: rpmWatchList.length,
+        active_cooldowns: activeCooldownCount,
+        elevated_error_alerts: alerts.filter((a) => a.category === 'error_rate').length,
+        rpm_limit_alerts: alerts.filter((a) => a.category === 'rpm_limit').length,
+      },
+      thresholds: {
+        error_rate_pct: errorRateThreshold,
+        rpm_utilization_pct: rpmThresholdPct,
+      },
+      alerts,
+      rpm_watchlist: rpmWatchList,
+    });
+  })
+);
+
 app.post(
   '/admin/api/providers/:id/keys',
   requireAdmin,
@@ -3396,6 +3792,53 @@ app.delete(
     const info = await dbRun('DELETE FROM provider_keys WHERE id = ?', Number(req.params.keyId));
     if (info.changes === 0) return res.status(404).json({ detail: 'Provider key not found' });
     res.json({ deleted: true });
+  })
+);
+
+app.post(
+  '/admin/api/providers/test-all',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const providers = await dbAll<ProviderRow>('SELECT * FROM providers ORDER BY id ASC');
+    const startedAll = Date.now();
+    const results = await Promise.all(
+      providers.map(async (p) => {
+        const started = Date.now();
+        try {
+          const models = await fetchProviderModels(p);
+          return {
+            provider_id: p.id,
+            provider_name: p.name,
+            protocol: p.protocol,
+            enabled: Boolean(p.enabled),
+            ok: true,
+            latency_ms: Date.now() - started,
+            model_count: models.length,
+            sample_models: models.slice(0, 5),
+          };
+        } catch (err) {
+          return {
+            provider_id: p.id,
+            provider_name: p.name,
+            protocol: p.protocol,
+            enabled: Boolean(p.enabled),
+            ok: false,
+            latency_ms: Date.now() - started,
+            model_count: 0,
+            sample_models: [] as string[],
+            error: (err as Error).message,
+          };
+        }
+      })
+    );
+    const passed = results.filter((r) => r.ok).length;
+    res.json({
+      total: results.length,
+      passed,
+      failed: results.length - passed,
+      total_latency_ms: Date.now() - startedAll,
+      results,
+    });
   })
 );
 
@@ -3874,11 +4317,14 @@ app.get(
           await dbRun('UPDATE client_api_keys SET revoked = 1 WHERE id = ?', k.id);
           revoked = true;
         }
+        const win = (rpmWindows.get(k.id) || []).filter((t) => nowMs - t <= 60000);
+        rpmWindows.set(k.id, win);
         return {
           id: k.id,
           label: k.label,
           key_prefix: k.key_prefix,
           rpm_limit: k.rpm_limit,
+          current_rpm: win.length,
           total_requests: Number(k.total_requests || 0),
           total_tokens: Number(k.total_tokens || 0),
           revoked,
@@ -4094,6 +4540,1638 @@ app.post('/admin/api/tools/sanitize-preview', requireAdmin, (req, res) => {
     openai_strict: sanitizeJsonSchema(schemaObj, false),
     gemini_native: sanitizeJsonSchema(schemaObj, true),
   });
+});
+
+function formatSqlLiteral(val: unknown): string {
+  if (val === null || val === undefined) return 'NULL';
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : 'NULL';
+  if (typeof val === 'bigint') return String(val);
+  if (typeof val === 'boolean') return val ? '1' : '0';
+  const str = (val instanceof Date ? val.toISOString() : typeof val === 'object' ? JSON.stringify(val) : String(val))
+    .replace(/\u0000/g, '')
+    .replace(/'/g, "''");
+  return `'${str}'`;
+}
+
+app.post(
+  '/admin/api/backup',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const rawFormat = String(req.body?.format || req.query?.format || 'json')
+      .trim()
+      .toLowerCase();
+    if (rawFormat !== 'json' && rawFormat !== 'sql') {
+      return res.status(400).json({ detail: 'Invalid backup format. Choose "json" or "sql".' });
+    }
+
+    const [
+      providers,
+      providerKeys,
+      modelAliases,
+      aliasRoutes,
+      clientApiKeys,
+      webhooks,
+      aiAgents,
+      requestLogs,
+    ] = await Promise.all([
+      dbAll<Record<string, unknown>>('SELECT * FROM providers ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM provider_keys ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM model_aliases ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM alias_routes ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM client_api_keys ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM webhooks ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM ai_agents ORDER BY id ASC'),
+      dbAll<Record<string, unknown>>('SELECT * FROM request_logs ORDER BY id ASC'),
+    ]);
+
+    const exportedAt = nowIso();
+    const stamp = exportedAt.replace(/[:.]/g, '-');
+    const filename = `nexusgate-backup-${stamp}.${rawFormat}`;
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+    if (rawFormat === 'json') {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      const payload = {
+        metadata: {
+          app: 'NexusGate',
+          version: '1.0.0',
+          engine: dbEngine,
+          exported_at: exportedAt,
+          excluded_tables: ['system_settings'],
+          table_counts: {
+            providers: providers.length,
+            provider_keys: providerKeys.length,
+            model_aliases: modelAliases.length,
+            alias_routes: aliasRoutes.length,
+            client_api_keys: clientApiKeys.length,
+            webhooks: webhooks.length,
+            ai_agents: aiAgents.length,
+            request_logs: requestLogs.length,
+          },
+        },
+        tables: {
+          providers,
+          provider_keys: providerKeys,
+          model_aliases: modelAliases,
+          alias_routes: aliasRoutes,
+          client_api_keys: clientApiKeys,
+          webhooks,
+          ai_agents: aiAgents,
+          request_logs: requestLogs,
+        },
+      };
+      return res.send(JSON.stringify(payload, null, 2));
+    }
+
+    const orderedTables: Array<{ name: string; rows: Array<Record<string, unknown>> }> = [
+      { name: 'providers', rows: providers },
+      { name: 'provider_keys', rows: providerKeys },
+      { name: 'model_aliases', rows: modelAliases },
+      { name: 'alias_routes', rows: aliasRoutes },
+      { name: 'client_api_keys', rows: clientApiKeys },
+      { name: 'webhooks', rows: webhooks },
+      { name: 'ai_agents', rows: aiAgents },
+      { name: 'request_logs', rows: requestLogs },
+    ];
+
+    const lines: string[] = [
+      `-- NexusGate Manual Database Backup`,
+      `-- Engine: ${dbEngine}`,
+      `-- Exported At: ${exportedAt}`,
+      `-- Note: system_settings is omitted for credential & session secret safety.`,
+      '',
+      'BEGIN;',
+      '',
+    ];
+
+    for (const tbl of orderedTables) {
+      lines.push(`-- Table: ${tbl.name} (${tbl.rows.length} rows)`);
+      for (const row of tbl.rows) {
+        const cols = Object.keys(row);
+        if (cols.length === 0) continue;
+        const colList = cols.map((c) => `"${c.replace(/"/g, '""')}"`).join(', ');
+        const valList = cols.map((c) => formatSqlLiteral(row[c])).join(', ');
+        lines.push(`INSERT INTO "${tbl.name}" (${colList}) VALUES (${valList}) ON CONFLICT DO NOTHING;`);
+      }
+      if (IS_POSTGRES && tbl.rows.length > 0) {
+        lines.push(
+          `SELECT setval(pg_get_serial_sequence('${tbl.name}', 'id'), COALESCE((SELECT MAX(id) FROM "${tbl.name}"), 1), true);`
+        );
+      }
+      lines.push('');
+    }
+
+    lines.push('COMMIT;');
+    lines.push('');
+
+    res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+    return res.send(lines.join('\n'));
+  })
+);
+
+// ---------------------------------------------------------------------------
+// NexusGate Built-in AI Agents (Admin Builder CRUD + Gateway Invocation)
+// ---------------------------------------------------------------------------
+
+interface AgentSkillItem {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  enabled: boolean;
+}
+
+interface AgentConnectorItem {
+  id: string;
+  name: string;
+  connector_type: 'rest_api' | 'webhook' | 'mcp_http' | 'database_bridge';
+  method: 'GET' | 'POST';
+  endpoint_url: string;
+  tool_name: string;
+  description: string;
+  auth_header_name: string;
+  auth_header_value: string;
+  params_schema: Record<string, unknown>;
+  enabled: boolean;
+}
+
+interface AgentRow {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  role: string;
+  model_alias: string;
+  system_prompt: string;
+  temperature: number;
+  max_tokens: number;
+  tools_json: string;
+  skills_json?: string;
+  connectors_json?: string;
+  starter_prompts_json: string;
+  enabled: number;
+  total_runs: number;
+  total_tokens: number;
+  last_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function parseJsonArraySafe(raw: string | null | undefined): unknown[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeStoredConnectors(raw: string | null | undefined): AgentConnectorItem[] {
+  const arr = parseJsonArraySafe(raw);
+  const out: AgentConnectorItem[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const toolName = String(obj.tool_name || '').trim();
+    const endpointUrl = String(obj.endpoint_url || '').trim();
+    if (!toolName || !endpointUrl) continue;
+    out.push({
+      id: String(obj.id || toolName),
+      name: String(obj.name || toolName),
+      connector_type:
+        obj.connector_type === 'webhook' ||
+        obj.connector_type === 'mcp_http' ||
+        obj.connector_type === 'database_bridge'
+          ? obj.connector_type
+          : 'rest_api',
+      method: obj.method === 'GET' ? 'GET' : 'POST',
+      endpoint_url: endpointUrl,
+      tool_name: toolName,
+      description: String(obj.description || ''),
+      auth_header_name: String(obj.auth_header_name || 'Authorization'),
+      auth_header_value: String(obj.auth_header_value || ''),
+      params_schema:
+        obj.params_schema && typeof obj.params_schema === 'object' && !Array.isArray(obj.params_schema)
+          ? (obj.params_schema as Record<string, unknown>)
+          : {
+              type: 'object',
+              properties: {
+                query: { type: 'string', description: 'Input parameter or query payload' },
+              },
+            },
+      enabled: obj.enabled !== false,
+    });
+  }
+  return out;
+}
+
+function sanitizeStoredSkills(raw: string | null | undefined): AgentSkillItem[] {
+  const arr = parseJsonArraySafe(raw);
+  const out: AgentSkillItem[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const name = String(obj.name || '').trim();
+    if (!name) continue;
+    out.push({
+      id: String(obj.id || name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')),
+      name,
+      description: String(obj.description || ''),
+      instructions: String(obj.instructions || ''),
+      enabled: obj.enabled !== false,
+    });
+  }
+  return out;
+}
+
+function serializeAgentRow(row: AgentRow) {
+  const tools = parseJsonArraySafe(row.tools_json) as Array<Record<string, unknown>>;
+  const skills = sanitizeStoredSkills(row.skills_json);
+  const rawConnectors = sanitizeStoredConnectors(row.connectors_json);
+  const connectors = rawConnectors.map((c) => ({
+    id: c.id,
+    name: c.name,
+    connector_type: c.connector_type,
+    method: c.method,
+    endpoint_url: c.endpoint_url,
+    tool_name: c.tool_name,
+    description: c.description,
+    auth_header_name: c.auth_header_name,
+    has_auth: Boolean(c.auth_header_value),
+    auth_header_masked: c.auth_header_value ? maskSecret(c.auth_header_value) : '',
+    params_schema: c.params_schema,
+    enabled: c.enabled,
+  }));
+  const starterPrompts = parseJsonArraySafe(row.starter_prompts_json)
+    .map((p) => String(p || '').trim())
+    .filter(Boolean);
+  return {
+    id: Number(row.id),
+    slug: row.slug,
+    name: row.name,
+    description: row.description || '',
+    role: row.role || 'Assistant',
+    model_alias: row.model_alias || 'agent-smart',
+    system_prompt: row.system_prompt || '',
+    temperature: Number(row.temperature ?? 0.7),
+    max_tokens: Number(row.max_tokens ?? 2048),
+    tools,
+    skills,
+    connectors,
+    starter_prompts: starterPrompts,
+    enabled: Number(row.enabled) === 1,
+    total_runs: Number(row.total_runs || 0),
+    total_tokens: Number(row.total_tokens || 0),
+    last_run_at: row.last_run_at || null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function normalizeAgentSlug(raw: unknown): string {
+  const slug = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(slug)) {
+    throw new Error(
+      'Agent slug must be 2–64 characters using lowercase letters, numbers, and hyphens only.'
+    );
+  }
+  return slug;
+}
+
+function validateConnectorUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('Connector endpoint URL is required.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid connector endpoint URL.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Connector URL must start with http:// or https://');
+  }
+  if (isBlockedPrivateOrLoopbackHost(parsed.hostname)) {
+    throw new Error('Connector URL cannot target loopback, private, or link-local metadata hosts.');
+  }
+  return parsed.toString();
+}
+
+function validateAgentSkills(rawSkills: unknown): AgentSkillItem[] {
+  if (rawSkills === undefined || rawSkills === null) return [];
+  if (!Array.isArray(rawSkills)) {
+    throw new Error('Skills must be an array of skill objects.');
+  }
+  return rawSkills.map((item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`Skill #${idx + 1} must be an object.`);
+    }
+    const obj = item as Record<string, unknown>;
+    const name = String(obj.name || '').trim().slice(0, 80);
+    if (!name) {
+      throw new Error(`Skill #${idx + 1} requires a name.`);
+    }
+    const idRaw = String(obj.id || name)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return {
+      id: idRaw || `skill-${idx + 1}`,
+      name,
+      description: String(obj.description || '').trim().slice(0, 240),
+      instructions: String(obj.instructions || '').trim().slice(0, 4000),
+      enabled: obj.enabled !== false,
+    };
+  });
+}
+
+function validateAgentConnectors(
+  rawConnectors: unknown,
+  existingConnectors: AgentConnectorItem[] = []
+): AgentConnectorItem[] {
+  if (rawConnectors === undefined || rawConnectors === null) return [];
+  if (!Array.isArray(rawConnectors)) {
+    throw new Error('Connectors must be an array.');
+  }
+  if (rawConnectors.length > 16) {
+    throw new Error('An agent can attach at most 16 external connectors.');
+  }
+  const existingById = new Map<string, AgentConnectorItem>();
+  for (const c of existingConnectors) {
+    existingById.set(c.id, c);
+  }
+
+  return rawConnectors.map((item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`Connector #${idx + 1} must be an object.`);
+    }
+    const obj = item as Record<string, unknown>;
+    const name = String(obj.name || '').trim().slice(0, 80);
+    if (!name) {
+      throw new Error(`Connector #${idx + 1} requires a name.`);
+    }
+    const id =
+      String(obj.id || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `conn-${idx + 1}`;
+
+    const rawToolName = String(obj.tool_name || `connector_${id.replace(/-/g, '_')}`).trim();
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(rawToolName)) {
+      throw new Error(
+        `Connector "${name}" requires a valid tool_name (1–64 chars, letters/numbers/_/-).`
+      );
+    }
+
+    const endpointUrl = validateConnectorUrl(String(obj.endpoint_url || ''));
+    const method = String(obj.method || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST';
+    const rawType = String(obj.connector_type || 'rest_api');
+    const connectorType =
+      rawType === 'webhook' || rawType === 'mcp_http' || rawType === 'database_bridge'
+        ? rawType
+        : 'rest_api';
+
+    const authHeaderName =
+      String(obj.auth_header_name || 'Authorization')
+        .trim()
+        .replace(/[^a-zA-Z0-9-_]/g, '')
+        .slice(0, 64) || 'Authorization';
+
+    let authHeaderValue = '';
+    if (obj.clear_auth === true) {
+      authHeaderValue = '';
+    } else if (typeof obj.auth_header_value === 'string' && obj.auth_header_value.trim()) {
+      authHeaderValue = obj.auth_header_value.trim().slice(0, 500);
+    } else {
+      authHeaderValue = existingById.get(id)?.auth_header_value || '';
+    }
+
+    let paramsSchema: Record<string, unknown> = {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Primary query or JSON payload string' },
+      },
+    };
+    if (obj.params_schema && typeof obj.params_schema === 'object' && !Array.isArray(obj.params_schema)) {
+      paramsSchema = obj.params_schema as Record<string, unknown>;
+    }
+
+    return {
+      id,
+      name,
+      connector_type: connectorType,
+      method,
+      endpoint_url: endpointUrl,
+      tool_name: rawToolName,
+      description: String(obj.description || `Call external connector ${name}`).trim().slice(0, 400),
+      auth_header_name: authHeaderName,
+      auth_header_value: authHeaderValue,
+      params_schema: paramsSchema,
+      enabled: obj.enabled !== false,
+    };
+  });
+}
+
+function validateAgentTools(rawTools: unknown): Array<Record<string, unknown>> {
+  if (rawTools === undefined || rawTools === null) return [];
+  let parsed: unknown = rawTools;
+  if (typeof rawTools === 'string') {
+    const trimmed = rawTools.trim();
+    if (!trimmed) return [];
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new Error('Tools definition must be valid JSON.');
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error('Tools must be a JSON array of function tool definitions.');
+  }
+  if (parsed.length > 32) {
+    throw new Error('An agent can define at most 32 tools.');
+  }
+  return parsed.map((item, idx) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`Tool entry at index ${idx} must be an object.`);
+    }
+    const obj = item as Record<string, unknown>;
+    const fn = (obj.function as Record<string, unknown> | undefined) || obj;
+    const fnName = String(fn.name || '').trim();
+    if (!fnName || !/^[a-zA-Z0-9_-]{1,64}$/.test(fnName)) {
+      throw new Error(
+        `Tool #${idx + 1} requires a valid function.name (1–64 chars, letters/numbers/_/-).`
+      );
+    }
+    if (obj.type === 'function' && obj.function && typeof obj.function === 'object') {
+      return obj;
+    }
+    return {
+      type: 'function',
+      function: {
+        name: fnName,
+        description: String(fn.description || '').slice(0, 500),
+        parameters:
+          fn.parameters && typeof fn.parameters === 'object'
+            ? fn.parameters
+            : { type: 'object', properties: {} },
+      },
+    };
+  });
+}
+
+function validateStarterPrompts(rawPrompts: unknown): string[] {
+  if (rawPrompts === undefined || rawPrompts === null) return [];
+  if (!Array.isArray(rawPrompts)) {
+    throw new Error('Starter prompts must be an array of strings.');
+  }
+  return rawPrompts
+    .map((p) => String(p || '').trim().slice(0, 240))
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+function parseValidatedAgentPayload(
+  body: Record<string, unknown>,
+  existing?: AgentRow
+): {
+  slug: string;
+  name: string;
+  description: string;
+  role: string;
+  model_alias: string;
+  system_prompt: string;
+  temperature: number;
+  max_tokens: number;
+  tools_json: string;
+  skills_json: string;
+  connectors_json: string;
+  starter_prompts_json: string;
+  enabled: number;
+} {
+  const name =
+    body.name !== undefined
+      ? String(body.name || '').trim()
+      : existing?.name || '';
+  if (!name || name.length > 80) {
+    throw new Error('Agent name is required (1–80 characters).');
+  }
+
+  const slugSource =
+    body.slug !== undefined
+      ? body.slug
+      : existing
+        ? existing.slug
+        : name;
+  const slug = normalizeAgentSlug(slugSource);
+
+  const description =
+    body.description !== undefined
+      ? String(body.description || '').trim().slice(0, 400)
+      : existing?.description || '';
+
+  const role =
+    body.role !== undefined
+      ? String(body.role || '').trim().slice(0, 60) || 'Assistant'
+      : existing?.role || 'Assistant';
+
+  const modelAlias =
+    body.model_alias !== undefined
+      ? String(body.model_alias || '').trim().slice(0, 80)
+      : existing?.model_alias || 'agent-smart';
+  if (!modelAlias) {
+    throw new Error('Target model alias is required.');
+  }
+
+  const systemPrompt =
+    body.system_prompt !== undefined
+      ? String(body.system_prompt || '').slice(0, 24000)
+      : existing?.system_prompt || '';
+
+  const rawTemp =
+    body.temperature !== undefined
+      ? Number(body.temperature)
+      : Number(existing?.temperature ?? 0.7);
+  if (!Number.isFinite(rawTemp) || rawTemp < 0 || rawTemp > 2) {
+    throw new Error('Temperature must be between 0 and 2.');
+  }
+  const temperature = Math.round(rawTemp * 100) / 100;
+
+  const rawMaxTokens =
+    body.max_tokens !== undefined
+      ? Math.trunc(Number(body.max_tokens))
+      : Number(existing?.max_tokens ?? 2048);
+  if (!Number.isFinite(rawMaxTokens) || rawMaxTokens < 64 || rawMaxTokens > 128000) {
+    throw new Error('Max tokens must be between 64 and 128,000.');
+  }
+
+  const tools =
+    body.tools !== undefined
+      ? validateAgentTools(body.tools)
+      : parseJsonArraySafe(existing?.tools_json);
+
+  const skills =
+    body.skills !== undefined
+      ? validateAgentSkills(body.skills)
+      : sanitizeStoredSkills(existing?.skills_json);
+
+  const existingConnectors = sanitizeStoredConnectors(existing?.connectors_json);
+  const connectors =
+    body.connectors !== undefined
+      ? validateAgentConnectors(body.connectors, existingConnectors)
+      : existingConnectors;
+
+  const starterPrompts =
+    body.starter_prompts !== undefined
+      ? validateStarterPrompts(body.starter_prompts)
+      : validateStarterPrompts(parseJsonArraySafe(existing?.starter_prompts_json));
+
+  const enabled =
+    body.enabled !== undefined
+      ? body.enabled
+        ? 1
+        : 0
+      : existing
+        ? Number(existing.enabled)
+        : 1;
+
+  return {
+    slug,
+    name,
+    description,
+    role,
+    model_alias: modelAlias,
+    system_prompt: systemPrompt,
+    temperature,
+    max_tokens: rawMaxTokens,
+    tools_json: JSON.stringify(tools),
+    skills_json: JSON.stringify(skills),
+    connectors_json: JSON.stringify(connectors),
+    starter_prompts_json: JSON.stringify(starterPrompts),
+    enabled,
+  };
+}
+
+function buildAgentChatPayload(
+  config: {
+    model_alias: string;
+    system_prompt: string;
+    temperature: number;
+    max_tokens: number;
+    tools: Array<Record<string, unknown>>;
+    skills?: AgentSkillItem[];
+    connectors?: AgentConnectorItem[];
+  },
+  body: Record<string, unknown>,
+  stream: boolean
+): Record<string, unknown> {
+  let incomingMessages: Array<Record<string, unknown>> = [];
+  if (Array.isArray(body.messages)) {
+    incomingMessages = body.messages.filter(
+      (m): m is Record<string, unknown> => Boolean(m && typeof m === 'object' && !Array.isArray(m))
+    );
+  } else if (typeof body.message === 'string' && body.message.trim()) {
+    incomingMessages = [{ role: 'user', content: body.message.trim() }];
+  }
+
+  if (incomingMessages.length === 0) {
+    throw new RoutingError(400, "Provide a non-empty 'messages' array or 'message' string.");
+  }
+
+  const activeSkills = (config.skills || []).filter((s) => s.enabled && s.instructions.trim());
+  const promptParts: string[] = [];
+  if (config.system_prompt.trim()) {
+    promptParts.push(config.system_prompt.trim());
+  }
+  if (activeSkills.length > 0) {
+    promptParts.push(
+      [
+        '### Enabled Agent Skills',
+        ...activeSkills.map((s) => `- **${s.name}**: ${s.instructions.trim()}`),
+      ].join('\n')
+    );
+  }
+
+  const finalMessages: Array<Record<string, unknown>> = [];
+  if (promptParts.length > 0) {
+    finalMessages.push({ role: 'system', content: promptParts.join('\n\n') });
+  }
+  for (const m of incomingMessages) {
+    finalMessages.push(m);
+  }
+
+  const payload: Record<string, unknown> = {
+    model: config.model_alias,
+    messages: finalMessages,
+    temperature: config.temperature,
+    max_tokens: config.max_tokens,
+    stream,
+  };
+
+  const callerTools = Array.isArray(body.tools)
+    ? (body.tools as Array<Record<string, unknown>>)
+    : [];
+  const baseTools = callerTools.length > 0 ? callerTools : config.tools;
+
+  const connectorTools: Array<Record<string, unknown>> = (config.connectors || [])
+    .filter((c) => c.enabled)
+    .map((c) => ({
+      type: 'function',
+      function: {
+        name: c.tool_name,
+        description: c.description || `Invoke ${c.name} (${c.method} connector)`,
+        parameters: c.params_schema || { type: 'object', properties: {} },
+      },
+    }));
+
+  const seenNames = new Set<string>();
+  const combinedTools: Array<Record<string, unknown>> = [];
+  for (const t of [...baseTools, ...connectorTools]) {
+    const fn = t.function as Record<string, unknown> | undefined;
+    const fnName = String(fn?.name || '');
+    if (!fnName || seenNames.has(fnName)) continue;
+    seenNames.add(fnName);
+    combinedTools.push(t);
+  }
+
+  if (combinedTools.length > 0) {
+    payload.tools = combinedTools;
+  }
+  if (body.tool_choice !== undefined) {
+    payload.tool_choice = body.tool_choice;
+  }
+
+  return payload;
+}
+
+interface AgentToolTrace {
+  tool_name: string;
+  source: 'builtin' | 'connector';
+  ok: boolean;
+  status_code?: number;
+  latency_ms: number;
+  summary: string;
+}
+
+async function executeAgentToolOrConnector(
+  fnName: string,
+  rawArgs: string,
+  connectors: AgentConnectorItem[],
+  runtimeGoogleToken?: string
+): Promise<{ handled: boolean; output: string; trace?: AgentToolTrace }> {
+  const started = Date.now();
+  let parsedArgs: Record<string, unknown> = {};
+  if (rawArgs && rawArgs.trim()) {
+    try {
+      const p = JSON.parse(rawArgs);
+      if (p && typeof p === 'object' && !Array.isArray(p)) {
+        parsedArgs = p as Record<string, unknown>;
+      }
+    } catch {
+      parsedArgs = { raw: rawArgs };
+    }
+  }
+
+  // Built-in safe NexusGate tools
+  if (fnName === 'current_utc_time') {
+    const now = new Date();
+    const out = JSON.stringify({
+      utc_iso: now.toISOString(),
+      unix_ms: now.getTime(),
+      day_of_week: now.toUTCString().slice(0, 3),
+    });
+    return {
+      handled: true,
+      output: out,
+      trace: {
+        tool_name: fnName,
+        source: 'builtin',
+        ok: true,
+        latency_ms: Date.now() - started,
+        summary: `Returned current UTC timestamp ${now.toISOString()}`,
+      },
+    };
+  }
+
+  if (fnName === 'gateway_health_check') {
+    const [provs, aliases] = await Promise.all([
+      dbAll<{ name: string; enabled: number }>('SELECT name, enabled FROM providers'),
+      dbAll<{ alias_name: string; enabled: number }>('SELECT alias_name, enabled FROM model_aliases'),
+    ]);
+    const out = JSON.stringify({
+      status: 'ok',
+      database_engine: dbEngine,
+      active_providers: provs.filter((p) => p.enabled === 1).map((p) => p.name),
+      active_aliases: aliases.filter((a) => a.enabled === 1).map((a) => a.alias_name),
+    });
+    return {
+      handled: true,
+      output: out,
+      trace: {
+        tool_name: fnName,
+        source: 'builtin',
+        ok: true,
+        latency_ms: Date.now() - started,
+        summary: `Checked live gateway health (${dbEngine}, ${provs.filter((p) => p.enabled === 1).length} active providers)`,
+      },
+    };
+  }
+
+  const connector = connectors.find((c) => c.enabled && c.tool_name === fnName);
+  if (!connector) {
+    return { handled: false, output: '' };
+  }
+
+  let safeUrl: string;
+  try {
+    safeUrl = validateConnectorUrl(connector.endpoint_url);
+  } catch (err) {
+    const msg = (err as Error).message;
+    return {
+      handled: true,
+      output: JSON.stringify({ error: msg }),
+      trace: {
+        tool_name: fnName,
+        source: 'connector',
+        ok: false,
+        latency_ms: Date.now() - started,
+        summary: msg,
+      },
+    };
+  }
+
+  try {
+    let targetUrl = new URL(safeUrl);
+    const isGoogleApi =
+      targetUrl.hostname === 'www.googleapis.com' ||
+      targetUrl.hostname.endsWith('.googleapis.com');
+
+    // Normalize read-only Google Workspace endpoints that may have been saved as POST
+    let effectiveMethod = connector.method;
+    if (
+      isGoogleApi &&
+      effectiveMethod === 'POST' &&
+      (targetUrl.pathname === '/drive/v3/files' ||
+        targetUrl.pathname === '/gmail/v1/users/me/messages' ||
+        targetUrl.pathname === '/calendar/v3/calendars/primary/events' ||
+        targetUrl.pathname.startsWith('/v4/spreadsheets') ||
+        targetUrl.pathname.startsWith('/v1/documents'))
+    ) {
+      effectiveMethod = 'GET';
+    }
+
+    // Smart path & verification resolution for workspace & SaaS connectors
+    if (targetUrl.hostname === 'sheets.googleapis.com' && targetUrl.pathname.replace(/\/+$/, '') === '/v4/spreadsheets') {
+      const sheetId = typeof parsedArgs.spreadsheetId === 'string' ? parsedArgs.spreadsheetId.trim() : '';
+      if (sheetId) {
+        const range =
+          typeof parsedArgs.range === 'string' && parsedArgs.range.trim()
+            ? `/values/${encodeURIComponent(parsedArgs.range.trim())}`
+            : '';
+        targetUrl.pathname = `/v4/spreadsheets/${encodeURIComponent(sheetId)}${range}`;
+        delete parsedArgs.spreadsheetId;
+        delete parsedArgs.range;
+      } else {
+        targetUrl = new URL('https://www.googleapis.com/drive/v3/files');
+        effectiveMethod = 'GET';
+        parsedArgs = {
+          q: "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
+          pageSize: 10,
+          fields: 'files(id,name,modifiedTime,webViewLink)',
+        };
+      }
+    } else if (targetUrl.hostname === 'docs.googleapis.com' && targetUrl.pathname.replace(/\/+$/, '') === '/v1/documents') {
+      const docId = typeof parsedArgs.documentId === 'string' ? parsedArgs.documentId.trim() : '';
+      if (docId) {
+        targetUrl.pathname = `/v1/documents/${encodeURIComponent(docId)}`;
+        delete parsedArgs.documentId;
+      } else {
+        targetUrl = new URL('https://www.googleapis.com/drive/v3/files');
+        effectiveMethod = 'GET';
+        parsedArgs = {
+          q: "mimeType='application/vnd.google-apps.document' and trashed=false",
+          pageSize: 10,
+          fields: 'files(id,name,modifiedTime,webViewLink)',
+        };
+      }
+    } else if (targetUrl.hostname === 'api.figma.com' && targetUrl.pathname.replace(/\/+$/, '') === '/v1/files') {
+      const fileKey = typeof parsedArgs.file_key === 'string' ? parsedArgs.file_key.trim() : '';
+      if (fileKey) {
+        targetUrl.pathname = `/v1/files/${encodeURIComponent(fileKey)}`;
+        delete parsedArgs.file_key;
+      } else {
+        targetUrl.pathname = '/v1/me';
+        effectiveMethod = 'GET';
+      }
+    } else if (targetUrl.hostname === 'slack.com' && targetUrl.pathname === '/api/chat.postMessage') {
+      if (!parsedArgs.text && !parsedArgs.channel) {
+        targetUrl.pathname = '/api/auth.test';
+      }
+    } else if (targetUrl.hostname === 'hooks.slack.com' && Object.keys(parsedArgs).length === 0) {
+      parsedArgs = { text: 'NexusGate Slack connector connected successfully.' };
+    } else if (targetUrl.hostname === 'bigquery.googleapis.com') {
+      if (targetUrl.pathname.includes('/projects/PROJECT_ID/')) {
+        const proj = typeof parsedArgs.project_id === 'string' ? parsedArgs.project_id.trim() : '';
+        if (proj) {
+          targetUrl.pathname = targetUrl.pathname.replace(
+            '/projects/PROJECT_ID/',
+            `/projects/${encodeURIComponent(proj)}/`
+          );
+          delete parsedArgs.project_id;
+        } else {
+          throw new Error('Set your Google Cloud Project ID in Direct Setup before testing BigQuery.');
+        }
+      }
+      if (typeof parsedArgs.query === 'string' && parsedArgs.useLegacySql === undefined) {
+        parsedArgs.useLegacySql = false;
+      }
+    }
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json, text/plain, */*',
+      'User-Agent': 'NexusGate-Agent-Connector/1.0',
+    };
+    if (targetUrl.hostname === 'api.notion.com') {
+      headers['Notion-Version'] = '2022-06-28';
+    }
+
+    const authHeaderName = connector.auth_header_name || 'Authorization';
+    if (connector.auth_header_value) {
+      let authVal = connector.auth_header_value.trim();
+      const usesBearerScheme =
+        isGoogleApi ||
+        targetUrl.hostname === 'api.notion.com' ||
+        targetUrl.hostname === 'slack.com' ||
+        targetUrl.hostname === 'api.canva.com' ||
+        targetUrl.hostname === 'graph.microsoft.com' ||
+        targetUrl.hostname === 'api.github.com' ||
+        targetUrl.hostname === 'api.atlassian.com';
+      if (
+        authHeaderName.toLowerCase() === 'authorization' &&
+        usesBearerScheme &&
+        authVal &&
+        !/^(bearer|basic|token)\s+/i.test(authVal) &&
+        !authVal.includes(' ')
+      ) {
+        authVal = `Bearer ${authVal}`;
+      }
+      headers[authHeaderName] = authVal;
+    } else if (isGoogleApi && runtimeGoogleToken && runtimeGoogleToken.trim()) {
+      headers['Authorization'] = `Bearer ${runtimeGoogleToken.trim()}`;
+    }
+
+    const fetchOpts: RequestInit = {
+      method: effectiveMethod,
+      headers,
+      signal: AbortSignal.timeout(8000),
+    };
+
+    if (effectiveMethod === 'GET') {
+      for (const [k, v] of Object.entries(parsedArgs)) {
+        if (v !== undefined && v !== null) {
+          targetUrl.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+        }
+      }
+    } else {
+      headers['Content-Type'] = 'application/json';
+      fetchOpts.body = JSON.stringify(parsedArgs);
+    }
+
+    const resp = await fetch(targetUrl.toString(), fetchOpts);
+    const rawText = (await resp.text()).slice(0, 4000);
+    const latencyMs = Date.now() - started;
+    const summaryText =
+      resp.status === 401 && isGoogleApi && !headers['Authorization']
+        ? `${effectiveMethod} ${targetUrl.hostname} -> HTTP 401 (Sign in with Google required)`
+        : `${effectiveMethod} ${targetUrl.hostname} -> HTTP ${resp.status} (${latencyMs}ms)`;
+
+    return {
+      handled: true,
+      output: JSON.stringify({
+        status: resp.status,
+        ok: resp.ok,
+        data: rawText,
+      }),
+      trace: {
+        tool_name: fnName,
+        source: 'connector',
+        ok: resp.ok,
+        status_code: resp.status,
+        latency_ms: latencyMs,
+        summary: summaryText,
+      },
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - started;
+    const msg = (err as Error).message || 'Connector request failed';
+    return {
+      handled: true,
+      output: JSON.stringify({ error: msg }),
+      trace: {
+        tool_name: fnName,
+        source: 'connector',
+        ok: false,
+        latency_ms: latencyMs,
+        summary: msg,
+      },
+    };
+  }
+}
+
+async function executeAgentWithConnectorLoop(
+  initialPayload: Record<string, unknown>,
+  connectors: AgentConnectorItem[],
+  runtimeGoogleToken?: string
+) {
+  let currentPayload = structuredClone(initialPayload);
+  let totalPromptTok = 0;
+  let totalCompTok = 0;
+  const traces: AgentToolTrace[] = [];
+
+  let result = await executeChatCompletion(currentPayload, false);
+  for (let round = 0; round < 3; round++) {
+    const respJson = result.response || {};
+    const usage = (respJson.usage as Record<string, number>) || {};
+    totalPromptTok += Number(usage.prompt_tokens || result.estimatedPromptTokens || 0);
+    totalCompTok += Number(usage.completion_tokens || 0);
+
+    const choices = (respJson.choices as Array<Record<string, unknown>>) || [{}];
+    const msg = (choices[0]?.message as Record<string, unknown>) || {};
+    const toolCalls = Array.isArray(msg.tool_calls)
+      ? (msg.tool_calls as Array<Record<string, unknown>>)
+      : [];
+
+    if (toolCalls.length === 0) {
+      break;
+    }
+
+    const toolMessages: Array<Record<string, unknown>> = [];
+    let anyHandled = false;
+
+    for (const tc of toolCalls) {
+      const fn = (tc.function as Record<string, unknown>) || {};
+      const fnName = String(fn.name || '');
+      const rawArgs = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments || {});
+      const exec = await executeAgentToolOrConnector(
+        fnName,
+        rawArgs,
+        connectors,
+        runtimeGoogleToken
+      );
+      if (exec.handled) {
+        anyHandled = true;
+        if (exec.trace) traces.push(exec.trace);
+        toolMessages.push({
+          role: 'tool',
+          tool_call_id: String(tc.id || `call_${fnName}`),
+          name: fnName,
+          content: exec.output,
+        });
+      }
+    }
+
+    if (!anyHandled) {
+      break;
+    }
+
+    const msgs = Array.isArray(currentPayload.messages)
+      ? [...(currentPayload.messages as Array<Record<string, unknown>>)]
+      : [];
+    msgs.push({
+      role: 'assistant',
+      content: typeof msg.content === 'string' ? msg.content : '',
+      tool_calls: toolCalls,
+    });
+    msgs.push(...toolMessages);
+    currentPayload = { ...currentPayload, messages: msgs };
+
+    result = await executeChatCompletion(currentPayload, false);
+  }
+
+  return {
+    result,
+    totalPromptTok,
+    totalCompTok,
+    traces,
+  };
+}
+
+app.post(
+  '/admin/api/agents/test-connector',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const runtimeGoogleToken = String(req.header('x-google-access-token') || '')
+      .trim()
+      .slice(0, 2048);
+    let existingConnectors: AgentConnectorItem[] = [];
+    const agentId = Number(body.agent_id);
+    if (Number.isFinite(agentId) && agentId > 0) {
+      const existingAgent = await dbGet<AgentRow>('SELECT connectors_json FROM ai_agents WHERE id = ?', agentId);
+      if (existingAgent) {
+        existingConnectors = sanitizeStoredConnectors(existingAgent.connectors_json);
+      }
+    }
+    let validated: AgentConnectorItem[];
+    try {
+      validated = validateAgentConnectors([body], existingConnectors);
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
+    }
+    const conn = validated[0];
+    const sampleArgs =
+      body.sample_args && typeof body.sample_args === 'object'
+        ? JSON.stringify(body.sample_args)
+        : '{}';
+    const exec = await executeAgentToolOrConnector(
+      conn.tool_name,
+      sampleArgs,
+      [conn],
+      runtimeGoogleToken || undefined
+    );
+    return res.json({
+      ok: Boolean(exec.trace?.ok),
+      status_code: exec.trace?.status_code ?? null,
+      latency_ms: exec.trace?.latency_ms ?? 0,
+      summary: exec.trace?.summary || '',
+      output: exec.output,
+    });
+  })
+);
+
+app.get(
+  '/admin/api/agents',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const rows = await dbAll<AgentRow>(
+      'SELECT * FROM ai_agents ORDER BY updated_at DESC, id DESC'
+    );
+    res.json(rows.map(serializeAgentRow));
+  })
+);
+
+app.post(
+  '/admin/api/agents',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    let parsed: ReturnType<typeof parseValidatedAgentPayload>;
+    try {
+      parsed = parseValidatedAgentPayload((req.body || {}) as Record<string, unknown>);
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
+    }
+
+    const dup = await dbGet<{ id: number }>(
+      'SELECT id FROM ai_agents WHERE slug = ?',
+      parsed.slug
+    );
+    if (dup) {
+      return res.status(409).json({
+        detail: `An agent with slug '${parsed.slug}' already exists.`,
+      });
+    }
+
+    const now = nowIso();
+    const info = await dbRun(
+      `INSERT INTO ai_agents (
+        slug, name, description, role, model_alias, system_prompt,
+        temperature, max_tokens, tools_json, skills_json, connectors_json,
+        starter_prompts_json, enabled, total_runs, total_tokens, last_run_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      parsed.slug,
+      parsed.name,
+      parsed.description,
+      parsed.role,
+      parsed.model_alias,
+      parsed.system_prompt,
+      parsed.temperature,
+      parsed.max_tokens,
+      parsed.tools_json,
+      parsed.skills_json,
+      parsed.connectors_json,
+      parsed.starter_prompts_json,
+      parsed.enabled,
+      0,
+      0,
+      null,
+      now,
+      now
+    );
+
+    const created = await dbGet<AgentRow>(
+      'SELECT * FROM ai_agents WHERE id = ?',
+      info.lastInsertRowid
+    );
+    if (!created) {
+      return res.status(500).json({ detail: 'Failed to load created agent.' });
+    }
+    res.status(201).json(serializeAgentRow(created));
+  })
+);
+
+app.patch(
+  '/admin/api/agents/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ detail: 'Invalid agent ID.' });
+    }
+    const existing = await dbGet<AgentRow>('SELECT * FROM ai_agents WHERE id = ?', id);
+    if (!existing) {
+      return res.status(404).json({ detail: 'AI agent not found.' });
+    }
+
+    let parsed: ReturnType<typeof parseValidatedAgentPayload>;
+    try {
+      parsed = parseValidatedAgentPayload((req.body || {}) as Record<string, unknown>, existing);
+    } catch (err) {
+      return res.status(400).json({ detail: (err as Error).message });
+    }
+
+    if (parsed.slug !== existing.slug) {
+      const dup = await dbGet<{ id: number }>(
+        'SELECT id FROM ai_agents WHERE slug = ? AND id <> ?',
+        parsed.slug,
+        id
+      );
+      if (dup) {
+        return res.status(409).json({
+          detail: `An agent with slug '${parsed.slug}' already exists.`,
+        });
+      }
+    }
+
+    const updatedAt = nowIso();
+    await dbRun(
+      `UPDATE ai_agents
+       SET slug = ?, name = ?, description = ?, role = ?, model_alias = ?,
+           system_prompt = ?, temperature = ?, max_tokens = ?,
+           tools_json = ?, skills_json = ?, connectors_json = ?,
+           starter_prompts_json = ?, enabled = ?, updated_at = ?
+       WHERE id = ?`,
+      parsed.slug,
+      parsed.name,
+      parsed.description,
+      parsed.role,
+      parsed.model_alias,
+      parsed.system_prompt,
+      parsed.temperature,
+      parsed.max_tokens,
+      parsed.tools_json,
+      parsed.skills_json,
+      parsed.connectors_json,
+      parsed.starter_prompts_json,
+      parsed.enabled,
+      updatedAt,
+      id
+    );
+
+    const updated = await dbGet<AgentRow>('SELECT * FROM ai_agents WHERE id = ?', id);
+    res.json(updated ? serializeAgentRow(updated) : { updated: true });
+  })
+);
+
+app.delete(
+  '/admin/api/agents/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ detail: 'Invalid agent ID.' });
+    }
+    const info = await dbRun('DELETE FROM ai_agents WHERE id = ?', id);
+    if (info.changes === 0) {
+      return res.status(404).json({ detail: 'AI agent not found.' });
+    }
+    res.json({ deleted: true });
+  })
+);
+
+app.post(
+  '/admin/api/agents/:id/run',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ detail: 'Invalid agent ID.' });
+    }
+    const agent = await dbGet<AgentRow>('SELECT * FROM ai_agents WHERE id = ?', id);
+    if (!agent) {
+      return res.status(404).json({ detail: 'AI agent not found.' });
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const overrides = (body.overrides && typeof body.overrides === 'object'
+      ? body.overrides
+      : {}) as Record<string, unknown>;
+
+    let tools = parseJsonArraySafe(agent.tools_json) as Array<Record<string, unknown>>;
+    if (overrides.tools !== undefined) {
+      try {
+        tools = validateAgentTools(overrides.tools);
+      } catch (err) {
+        return res.status(400).json({ detail: (err as Error).message });
+      }
+    }
+
+    let skills = sanitizeStoredSkills(agent.skills_json);
+    if (overrides.skills !== undefined) {
+      try {
+        skills = validateAgentSkills(overrides.skills);
+      } catch (err) {
+        return res.status(400).json({ detail: (err as Error).message });
+      }
+    }
+
+    let connectors = sanitizeStoredConnectors(agent.connectors_json);
+    if (overrides.connectors !== undefined) {
+      try {
+        connectors = validateAgentConnectors(overrides.connectors, connectors);
+      } catch (err) {
+        return res.status(400).json({ detail: (err as Error).message });
+      }
+    }
+
+    const effectiveAlias = String(overrides.model_alias || agent.model_alias || 'agent-smart').trim();
+    const effectiveSystemPrompt =
+      overrides.system_prompt !== undefined
+        ? String(overrides.system_prompt || '')
+        : agent.system_prompt;
+    const effectiveTemp =
+      overrides.temperature !== undefined && Number.isFinite(Number(overrides.temperature))
+        ? Math.min(2, Math.max(0, Number(overrides.temperature)))
+        : Number(agent.temperature ?? 0.7);
+    const effectiveMaxTokens =
+      overrides.max_tokens !== undefined && Number.isFinite(Number(overrides.max_tokens))
+        ? Math.min(128000, Math.max(64, Math.trunc(Number(overrides.max_tokens))))
+        : Number(agent.max_tokens ?? 2048);
+
+    let openaiPayload: Record<string, unknown>;
+    try {
+      openaiPayload = buildAgentChatPayload(
+        {
+          model_alias: effectiveAlias,
+          system_prompt: effectiveSystemPrompt,
+          temperature: effectiveTemp,
+          max_tokens: effectiveMaxTokens,
+          tools,
+          skills,
+          connectors,
+        },
+        body,
+        false
+      );
+    } catch (err) {
+      const rErr = err instanceof RoutingError ? err : new RoutingError(400, (err as Error).message);
+      return res.status(rErr.statusCode).json({ detail: rErr.message });
+    }
+
+    const runtimeGoogleToken = String(req.header('x-google-access-token') || '')
+      .trim()
+      .slice(0, 2048);
+    const started = Date.now();
+    try {
+      const loopRun = await executeAgentWithConnectorLoop(
+        openaiPayload,
+        connectors,
+        runtimeGoogleToken || undefined
+      );
+      const result = loopRun.result;
+      const respJson = result.response || {};
+      const promptTok = loopRun.totalPromptTok || result.estimatedPromptTokens;
+      const compTok = loopRun.totalCompTok;
+      const totalTok = promptTok + compTok;
+      const choices = (respJson.choices as Array<Record<string, unknown>>) || [{}];
+      const msg = (choices[0]?.message as Record<string, unknown>) || {};
+      const replyText = typeof msg.content === 'string' ? msg.content : '';
+      const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+      const detectedTools =
+        tools.length > 0 ||
+        connectors.some((c) => c.enabled) ||
+        toolCalls.length > 0 ||
+        loopRun.traces.length > 0;
+      const latencyMs = Date.now() - started;
+
+      await dbRun(
+        'UPDATE ai_agents SET total_runs = total_runs + 1, total_tokens = total_tokens + ?, last_run_at = ? WHERE id = ?',
+        totalTok,
+        nowIso(),
+        agent.id
+      );
+
+      await recordTelemetry({
+        clientKeyId: null,
+        clientKeyLabel: `Agent Studio (${agent.slug})`,
+        endpoint: `/admin/api/agents/${agent.slug}/run`,
+        requestedAlias: effectiveAlias,
+        routedProvider: result.providerName,
+        routedModel: result.upstreamModel,
+        protocolUsed: result.protocol,
+        statusCode: 200,
+        promptTokens: promptTok,
+        completionTokens: compTok,
+        hasToolCalls: detectedTools,
+        fallbackUsed: result.fallbackUsed,
+        fallbackReason: result.fallbackReason,
+        latencyMs,
+      });
+
+      const refreshed = await dbGet<AgentRow>('SELECT * FROM ai_agents WHERE id = ?', agent.id);
+
+      return res.json({
+        reply: replyText,
+        tool_calls: toolCalls,
+        tool_traces: loopRun.traces,
+        model: effectiveAlias,
+        provider: result.providerName,
+        upstream_model: result.upstreamModel,
+        protocol: result.protocol,
+        fallback_used: result.fallbackUsed,
+        fallback_reason: result.fallbackReason,
+        latency_ms: latencyMs,
+        usage: {
+          prompt_tokens: promptTok,
+          completion_tokens: compTok,
+          total_tokens: totalTok,
+        },
+        agent: refreshed ? serializeAgentRow(refreshed) : serializeAgentRow(agent),
+      });
+    } catch (err) {
+      const rErr = err instanceof RoutingError ? err : new RoutingError(500, (err as Error).message);
+      const cleanMsg = cleanErrorMessage(rErr.message);
+      await recordTelemetry({
+        clientKeyId: null,
+        clientKeyLabel: `Agent Studio (${agent.slug})`,
+        endpoint: `/admin/api/agents/${agent.slug}/run`,
+        requestedAlias: effectiveAlias,
+        routedProvider: null,
+        routedModel: null,
+        protocolUsed: null,
+        statusCode: rErr.statusCode,
+        promptTokens: estimateRequestTokens(openaiPayload),
+        completionTokens: 0,
+        hasToolCalls: tools.length > 0 || connectors.some((c) => c.enabled),
+        fallbackUsed: Boolean(rErr.details),
+        fallbackReason: rErr.details,
+        latencyMs: Date.now() - started,
+        errorMessage: cleanMsg,
+      });
+      return res.status(rErr.statusCode).json({
+        detail: cleanMsg,
+        fallback_reason: rErr.details,
+      });
+    }
+  })
+);
+
+app.get(
+  '/v1/agents',
+  asyncHandler(async (_req, res) => {
+    const rows = await dbAll<AgentRow>(
+      'SELECT * FROM ai_agents WHERE enabled = 1 ORDER BY updated_at DESC, id DESC'
+    );
+    res.json({
+      object: 'list',
+      data: rows.map((a) => {
+        const serialized = serializeAgentRow(a);
+        return {
+          id: serialized.slug,
+          object: 'agent',
+          name: serialized.name,
+          description: serialized.description,
+          role: serialized.role,
+          model_alias: serialized.model_alias,
+          starter_prompts: serialized.starter_prompts,
+          skills_count: serialized.skills.filter((s) => s.enabled).length,
+          connectors_count: serialized.connectors.filter((c) => c.enabled).length,
+          has_tools:
+            serialized.tools.length > 0 || serialized.connectors.some((c) => c.enabled),
+          endpoint: `/v1/agents/${serialized.slug}/chat/completions`,
+        };
+      }),
+    });
+  })
+);
+
+app.post('/v1/agents/:slug/chat/completions', async (req, res) => {
+  const clientKey = await authenticateClientKey(req, res);
+  if (!clientKey) return;
+
+  const slug = String(req.params.slug || '').trim().toLowerCase();
+  const agent = await dbGet<AgentRow>(
+    'SELECT * FROM ai_agents WHERE slug = ? AND enabled = 1',
+    slug
+  );
+  if (!agent) {
+    return res.status(404).json({
+      error: {
+        message: `AI agent '${slug}' not found or disabled.`,
+        type: 'not_found_error',
+      },
+    });
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const stream = Boolean(body.stream);
+  const tools = parseJsonArraySafe(agent.tools_json) as Array<Record<string, unknown>>;
+  const skills = sanitizeStoredSkills(agent.skills_json);
+  const connectors = sanitizeStoredConnectors(agent.connectors_json);
+  const hasTools =
+    tools.length > 0 ||
+    connectors.some((c) => c.enabled) ||
+    (Array.isArray(body.tools) && body.tools.length > 0);
+  const started = Date.now();
+
+  let openaiPayload: Record<string, unknown>;
+  try {
+    openaiPayload = buildAgentChatPayload(
+      {
+        model_alias: agent.model_alias,
+        system_prompt: agent.system_prompt,
+        temperature: Number(agent.temperature ?? 0.7),
+        max_tokens: Number(agent.max_tokens ?? 2048),
+        tools,
+        skills,
+        connectors,
+      },
+      body,
+      stream
+    );
+  } catch (err) {
+    const rErr = err instanceof RoutingError ? err : new RoutingError(400, (err as Error).message);
+    return res.status(rErr.statusCode).json({
+      error: { message: rErr.message, type: 'invalid_request_error' },
+    });
+  }
+
+  try {
+    if (!stream) {
+      const loopRun = await executeAgentWithConnectorLoop(openaiPayload, connectors);
+      const result = loopRun.result;
+      const respJson = result.response || {};
+      const promptTok = loopRun.totalPromptTok || result.estimatedPromptTokens;
+      const compTok = loopRun.totalCompTok;
+      const totalTok = promptTok + compTok;
+      const choices = (respJson.choices as Array<Record<string, unknown>>) || [{}];
+      const msg = (choices[0]?.message as Record<string, unknown>) || {};
+      const detectedTools =
+        hasTools ||
+        loopRun.traces.length > 0 ||
+        (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0);
+
+      await dbRun(
+        'UPDATE ai_agents SET total_runs = total_runs + 1, total_tokens = total_tokens + ?, last_run_at = ? WHERE id = ?',
+        totalTok,
+        nowIso(),
+        agent.id
+      );
+
+      await recordTelemetry({
+        clientKeyId: clientKey.id,
+        clientKeyLabel: clientKey.label,
+        endpoint: `/v1/agents/${agent.slug}/chat/completions`,
+        requestedAlias: agent.model_alias,
+        routedProvider: result.providerName,
+        routedModel: result.upstreamModel,
+        protocolUsed: result.protocol,
+        statusCode: 200,
+        promptTokens: promptTok,
+        completionTokens: compTok,
+        hasToolCalls: detectedTools,
+        fallbackUsed: result.fallbackUsed,
+        fallbackReason: result.fallbackReason,
+        latencyMs: Date.now() - started,
+      });
+      return res.json(respJson);
+    }
+
+    const result = await executeChatCompletion(openaiPayload, true);
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    let promptTok = result.estimatedPromptTokens;
+    let compTok = 0;
+    let detectedTools = hasTools;
+
+    try {
+      for await (const chunk of result.chunks!) {
+        const u = chunk.usage as Record<string, number> | undefined;
+        if (u) {
+          if (u.prompt_tokens) promptTok = Number(u.prompt_tokens);
+          if (u.completion_tokens) compTok = Number(u.completion_tokens);
+        }
+        const choices = (chunk.choices as Array<Record<string, unknown>>) || [];
+        if (choices.length > 0) {
+          const delta = (choices[0].delta as Record<string, unknown>) || {};
+          if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) detectedTools = true;
+          if (typeof delta.content === 'string') compTok += Math.max(1, Math.floor(delta.content.length / 4));
+        }
+        res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+      }
+      res.write('data: [DONE]\n\n');
+    } finally {
+      const totalTok = promptTok + compTok;
+      await dbRun(
+        'UPDATE ai_agents SET total_runs = total_runs + 1, total_tokens = total_tokens + ?, last_run_at = ? WHERE id = ?',
+        totalTok,
+        nowIso(),
+        agent.id
+      );
+      await recordTelemetry({
+        clientKeyId: clientKey.id,
+        clientKeyLabel: clientKey.label,
+        endpoint: `/v1/agents/${agent.slug}/chat/completions`,
+        requestedAlias: agent.model_alias,
+        routedProvider: result.providerName,
+        routedModel: result.upstreamModel,
+        protocolUsed: result.protocol,
+        statusCode: 200,
+        promptTokens: promptTok,
+        completionTokens: compTok,
+        hasToolCalls: detectedTools,
+        fallbackUsed: result.fallbackUsed,
+        fallbackReason: result.fallbackReason,
+        latencyMs: Date.now() - started,
+      });
+      res.end();
+    }
+  } catch (err) {
+    const rErr = err instanceof RoutingError ? err : new RoutingError(500, (err as Error).message);
+    const cleanMsg = cleanErrorMessage(rErr.message);
+    await recordTelemetry({
+      clientKeyId: clientKey.id,
+      clientKeyLabel: clientKey.label,
+      endpoint: `/v1/agents/${agent.slug}/chat/completions`,
+      requestedAlias: agent.model_alias,
+      routedProvider: null,
+      routedModel: null,
+      protocolUsed: null,
+      statusCode: rErr.statusCode,
+      promptTokens: estimateRequestTokens(openaiPayload),
+      completionTokens: 0,
+      hasToolCalls: hasTools,
+      fallbackUsed: Boolean(rErr.details),
+      fallbackReason: rErr.details,
+      latencyMs: Date.now() - started,
+      errorMessage: cleanMsg,
+    });
+    res.status(rErr.statusCode).json({ error: { message: cleanMsg, type: 'gateway_error' } });
+  }
 });
 
 // ---------------------------------------------------------------------------

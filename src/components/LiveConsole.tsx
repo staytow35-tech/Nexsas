@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   Bell,
   Check,
+  CheckCircle2,
   Copy,
+  Database,
   Download,
   Eye,
   EyeOff,
+  Gauge,
   KeyRound,
   Lock,
   Menu,
@@ -33,7 +37,7 @@ import {
   YAxis,
 } from 'recharts';
 
-type ConsoleTab = 'providers' | 'aliases' | 'keys' | 'logs' | 'webhooks';
+type ConsoleTab = 'providers' | 'aliases' | 'keys' | 'logs' | 'alerts' | 'webhooks';
 type ProtocolType = 'openai' | 'gemini' | 'anthropic';
 
 interface HealthStatus {
@@ -179,8 +183,58 @@ interface WebhookItem {
   created_at: string;
 }
 
+interface ProactiveAlertItem {
+  id: string;
+  category: 'error_rate' | 'rpm_limit' | 'cooldown' | 'expiry';
+  severity: 'critical' | 'warning';
+  title: string;
+  description: string;
+  metric_label: string;
+  metric_value: string;
+  threshold_label: string;
+  resource_type: 'provider' | 'provider_key' | 'client_key';
+  resource_id: number;
+  provider_id: number | null;
+  resource_name: string;
+  detected_at: string;
+  action_hint: string;
+  metrics: Record<string, number | string | null>;
+}
+
+interface RpmWatchlistItem {
+  id: number;
+  label: string;
+  key_prefix: string;
+  tag: string | null;
+  current_rpm: number;
+  rpm_limit: number;
+  utilization_pct: number;
+  total_requests: number;
+  last_used_at: string | null;
+}
+
+interface AlertsPayload {
+  summary: {
+    total_alerts: number;
+    critical_count: number;
+    warning_count: number;
+    monitored_rpm_keys: number;
+    active_cooldowns: number;
+    elevated_error_alerts: number;
+    rpm_limit_alerts: number;
+  };
+  thresholds: {
+    error_rate_pct: number;
+    rpm_utilization_pct: number;
+  };
+  alerts: ProactiveAlertItem[];
+  rpm_watchlist: RpmWatchlistItem[];
+}
+
 interface ProviderDiagnostic {
   ok: boolean;
+  pending?: boolean;
+  latency_ms?: number;
   message: string;
   models: string[];
 }
@@ -480,6 +534,20 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
   const [clientKeys, setClientKeys] = useState<ClientKeyItem[]>([]);
   const [logs, setLogs] = useState<RequestLogItem[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
+  const [alertsData, setAlertsData] = useState<AlertsPayload | null>(null);
+  const [alertsLoading, setAlertsLoading] = useState<boolean>(false);
+  const [alertsErrorThreshold, setAlertsErrorThreshold] = useState<number>(10);
+  const [alertsRpmThreshold, setAlertsRpmThreshold] = useState<number>(70);
+  const [alertsCategoryFilter, setAlertsCategoryFilter] = useState<
+    'all' | 'critical' | 'warning' | 'error_rate' | 'rpm_limit'
+  >('all');
+  const [rpmAdjustModal, setRpmAdjustModal] = useState<{
+    open: boolean;
+    keyId: number | null;
+    label: string;
+    currentLimit: number;
+    newLimit: string;
+  }>({ open: false, keyId: null, label: '', currentLimit: 60, newLimit: '120' });
   const [webhookModalOpen, setWebhookModalOpen] = useState<boolean>(false);
   const [webhookTestEvent, setWebhookTestEvent] = useState<
     'test_webhook_ping' | WebhookEventType
@@ -500,6 +568,14 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
   const [logsAutoRefresh, setLogsAutoRefresh] = useState<boolean>(true);
   const [logsAutoScroll, setLogsAutoScroll] = useState<boolean>(true);
   const [providerDiagnostics, setProviderDiagnostics] = useState<Record<number, ProviderDiagnostic>>({});
+  const [testingProviderIds, setTestingProviderIds] = useState<Record<number, boolean>>({});
+  const [testingAllProviders, setTestingAllProviders] = useState<boolean>(false);
+  const [bulkTestSummary, setBulkTestSummary] = useState<{
+    total: number;
+    passed: number;
+    failed: number;
+    completedAt: string;
+  } | null>(null);
   const [createdRawKey, setCreatedRawKey] = useState<string>('');
   const [selectedKeyTagFilter, setSelectedKeyTagFilter] = useState<string>('__ALL__');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -584,6 +660,8 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
   });
 
   const [globalSearch, setGlobalSearch] = useState<string>('');
+  const [backupFormat, setBackupFormat] = useState<'json' | 'sql'>('json');
+  const [backupLoading, setBackupLoading] = useState<boolean>(false);
   const [selectedAnalyticsProvider, setSelectedAnalyticsProvider] = useState<string>('');
   const [hourlyAnalytics, setHourlyAnalytics] = useState<
     Array<{
@@ -732,6 +810,29 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
     [api]
   );
 
+  const loadAlerts = useCallback(
+    async (
+      overrideToken?: string,
+      errorThresh = alertsErrorThreshold,
+      rpmThresh = alertsRpmThreshold
+    ) => {
+      setAlertsLoading(true);
+      try {
+        const params = new URLSearchParams({
+          error_rate_threshold: String(errorThresh),
+          rpm_threshold_pct: String(rpmThresh),
+        });
+        const data = await api<AlertsPayload>(`/admin/api/alerts?${params.toString()}`, {
+          overrideToken,
+        });
+        setAlertsData(data);
+      } finally {
+        setAlertsLoading(false);
+      }
+    },
+    [alertsErrorThreshold, alertsRpmThreshold, api]
+  );
+
   const loadAnalytics = useCallback(
     async (overrideToken?: string) => {
       try {
@@ -862,13 +963,23 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
         loadLogs(false, overrideToken),
         loadWebhooks(overrideToken),
         loadAnalytics(overrideToken),
+        loadAlerts(overrideToken),
       ]);
       const rejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (rejected) {
         notify((rejected.reason as Error)?.message || 'Some dashboard data failed to load', 'error');
       }
     },
-    [loadAliases, loadAnalytics, loadClientKeys, loadLogs, loadProviders, loadWebhooks, notify]
+    [
+      loadAlerts,
+      loadAliases,
+      loadAnalytics,
+      loadClientKeys,
+      loadLogs,
+      loadProviders,
+      loadWebhooks,
+      notify,
+    ]
   );
 
   // Keyboard shortcut Ctrl+K / Cmd+K to focus global search bar
@@ -926,7 +1037,7 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
     };
   }, [api, loadAll]);
 
-  // Periodic polling for provider stats, live logs & key expiry countdown
+  // Periodic polling for provider stats, live logs, alerts & key expiry countdown
   useEffect(() => {
     const id = window.setInterval(() => {
       setNowMs(Date.now());
@@ -935,12 +1046,15 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
         loadProviders().catch(() => {});
         loadAnalytics().catch(() => {});
       }
+      if (tab === 'alerts') {
+        loadAlerts().catch(() => {});
+      }
       if (tab === 'logs' && logsAutoRefresh) {
         loadLogs().catch(() => {});
       }
     }, 3000);
     return () => window.clearInterval(id);
-  }, [authenticated, loadAnalytics, loadLogs, loadProviders, logsAutoRefresh, tab]);
+  }, [authenticated, loadAlerts, loadAnalytics, loadLogs, loadProviders, logsAutoRefresh, tab]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1010,6 +1124,7 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
     if (next === 'aliases') loadAliases().catch(() => {});
     if (next === 'keys') loadClientKeys().catch(() => {});
     if (next === 'logs') loadLogs(true).catch(() => {});
+    if (next === 'alerts') loadAlerts().catch(() => {});
     if (next === 'webhooks') loadWebhooks().catch(() => {});
   };
 
@@ -1173,10 +1288,13 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
     }
   };
 
-  const testProvider = async (p: ProviderItem) => {
+  const runSingleProviderTest = async (
+    p: ProviderItem
+  ): Promise<{ id: number; ok: boolean; latency_ms: number }> => {
+    setTestingProviderIds((prev) => ({ ...prev, [p.id]: true }));
     setProviderDiagnostics((prev) => ({
       ...prev,
-      [p.id]: { ok: true, message: 'Testing connection...', models: [] },
+      [p.id]: { ok: true, pending: true, message: 'Testing connection...', models: [] },
     }));
     try {
       const res = await api<{
@@ -1191,6 +1309,8 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
       const sampleModels = Array.isArray(res?.sample_models) ? res.sample_models : [];
       const diag: ProviderDiagnostic = {
         ok,
+        pending: false,
+        latency_ms: latency,
         message: ok
           ? `Connected (${latency}ms) — ${res?.model_count ?? sampleModels.length} models`
           : `Failed (${latency}ms): ${res?.error || 'Unknown error'}`,
@@ -1200,12 +1320,73 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
         ...prev,
         [p.id]: diag,
       }));
+      return { id: p.id, ok, latency_ms: latency };
     } catch (err) {
       const errMsg = (err as Error)?.message || 'Connection test failed';
       setProviderDiagnostics((prev) => ({
         ...prev,
-        [p.id]: { ok: false, message: errMsg, models: [] },
+        [p.id]: { ok: false, pending: false, message: errMsg, models: [] },
       }));
+      return { id: p.id, ok: false, latency_ms: 0 };
+    } finally {
+      setTestingProviderIds((prev) => {
+        const next = { ...prev };
+        delete next[p.id];
+        return next;
+      });
+    }
+  };
+
+  const testProvider = async (p: ProviderItem) => {
+    await runSingleProviderTest(p);
+  };
+
+  const testAllProviders = async () => {
+    if (testingAllProviders || providers.length === 0) return;
+    const targets = [...providers];
+    setTestingAllProviders(true);
+    setBulkTestSummary(null);
+
+    const pendingDiagnostics: Record<number, ProviderDiagnostic> = {};
+    const pendingFlags: Record<number, boolean> = {};
+    for (const p of targets) {
+      pendingDiagnostics[p.id] = {
+        ok: true,
+        pending: true,
+        message: 'Testing connection...',
+        models: [],
+      };
+      pendingFlags[p.id] = true;
+    }
+    setProviderDiagnostics((prev) => ({ ...prev, ...pendingDiagnostics }));
+    setTestingProviderIds((prev) => ({ ...prev, ...pendingFlags }));
+
+    const settled = await Promise.allSettled(targets.map((p) => runSingleProviderTest(p)));
+    let passed = 0;
+    let failed = 0;
+    for (const item of settled) {
+      if (item.status === 'fulfilled' && item.value.ok) {
+        passed += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    setBulkTestSummary({
+      total: targets.length,
+      passed,
+      failed,
+      completedAt: new Date().toLocaleTimeString(),
+    });
+    setTestingAllProviders(false);
+
+    if (failed === 0) {
+      notify(`All ${passed} provider${passed === 1 ? '' : 's'} connected successfully.`, 'success');
+    } else {
+      notify(
+        `Tested ${targets.length} providers: ${passed} passed, ${failed} failed.`,
+        passed > 0 ? 'success' : 'error'
+      );
     }
   };
 
@@ -1408,6 +1589,134 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
           wh.events.some((ev) => ev.toLowerCase().includes(searchNeedle)))
     );
   }, [webhooks, searchNeedle]);
+
+  const filteredAlerts = useMemo(() => {
+    const list = alertsData?.alerts || [];
+    return list.filter((item) => {
+      if (alertsCategoryFilter === 'critical' && item.severity !== 'critical') return false;
+      if (alertsCategoryFilter === 'warning' && item.severity !== 'warning') return false;
+      if (
+        alertsCategoryFilter === 'error_rate' &&
+        item.category !== 'error_rate' &&
+        item.category !== 'cooldown'
+      ) {
+        return false;
+      }
+      if (
+        alertsCategoryFilter === 'rpm_limit' &&
+        item.category !== 'rpm_limit' &&
+        item.category !== 'expiry'
+      ) {
+        return false;
+      }
+      if (!searchNeedle) return true;
+      return (
+        item.title.toLowerCase().includes(searchNeedle) ||
+        item.description.toLowerCase().includes(searchNeedle) ||
+        item.resource_name.toLowerCase().includes(searchNeedle) ||
+        item.category.toLowerCase().includes(searchNeedle)
+      );
+    });
+  }, [alertsCategoryFilter, alertsData, searchNeedle]);
+
+  const filteredRpmWatchlist = useMemo(() => {
+    const list = alertsData?.rpm_watchlist || [];
+    if (!searchNeedle) return list;
+    return list.filter(
+      (k) =>
+        k.label.toLowerCase().includes(searchNeedle) ||
+        k.key_prefix.toLowerCase().includes(searchNeedle) ||
+        (k.tag || '').toLowerCase().includes(searchNeedle)
+    );
+  }, [alertsData, searchNeedle]);
+
+  const pauseProviderFromAlert = async (providerId: number, name: string) => {
+    try {
+      await api(`/admin/api/providers/${providerId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: false }),
+      });
+      notify(`Paused upstream provider "${name}"`);
+      await Promise.all([loadProviders(), loadAlerts()]);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
+
+  const disableProviderKeyFromAlert = async (keyId: number, label: string) => {
+    try {
+      await api(`/admin/api/keys/${keyId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: false }),
+      });
+      notify(`Disabled upstream key "${label}"`);
+      await Promise.all([loadProviders(), loadAlerts()]);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
+
+  const bumpClientKeyRpm = async (keyId: number, currentLimit: number, label: string) => {
+    const nextLimit = Math.max(currentLimit + 10, Math.ceil(currentLimit * 1.5));
+    try {
+      await api(`/admin/api/client-keys/${keyId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rpm_limit: nextLimit }),
+      });
+      notify(`Raised RPM limit for "${label}" to ${nextLimit}/min`);
+      await Promise.all([loadClientKeys(), loadAlerts()]);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
+
+  const extendClientKeyExpiry = async (keyId: number, label: string, days = 7) => {
+    try {
+      const nextIso = new Date(Date.now() + days * 86400 * 1000).toISOString();
+      await api(`/admin/api/client-keys/${keyId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ expiry_date: nextIso }),
+      });
+      notify(`Extended "${label}" expiry by ${days} days`);
+      await Promise.all([loadClientKeys(), loadAlerts()]);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
+
+  const revokeClientKeyFromAlert = async (keyId: number, label: string) => {
+    try {
+      await api(`/admin/api/client-keys/${keyId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ revoked: true }),
+      });
+      notify(`Revoked client key "${label}"`);
+      await Promise.all([loadClientKeys(), loadAlerts()]);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
+
+  const submitCustomRpmLimit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rpmAdjustModal.keyId) return;
+    const parsed = Math.trunc(Number(rpmAdjustModal.newLimit));
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100000) {
+      notify('Enter a valid RPM limit between 1 and 100,000', 'error');
+      return;
+    }
+    try {
+      await api(`/admin/api/client-keys/${rpmAdjustModal.keyId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rpm_limit: parsed }),
+      });
+      notify(`Updated RPM limit for "${rpmAdjustModal.label}" to ${parsed}/min`);
+      setRpmAdjustModal({ open: false, keyId: null, label: '', currentLimit: 60, newLimit: '120' });
+      await Promise.all([loadClientKeys(), loadAlerts()]);
+    } catch (err) {
+      notify((err as Error).message, 'error');
+    }
+  };
 
   const effectiveAnalyticsProvider = useMemo(() => {
     if (
@@ -1657,6 +1966,74 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
     }
   };
 
+  const triggerDatabaseBackup = async (formatOverride?: 'json' | 'sql') => {
+    const fmt = formatOverride || backupFormat;
+    if (backupLoading) return;
+    setBackupLoading(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (tokenRef.current) {
+        headers.Authorization = `Bearer ${tokenRef.current}`;
+      }
+      const res = await fetch('/admin/api/backup', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ format: fmt }),
+        credentials: 'same-origin',
+        signal: controller.signal,
+      });
+
+      if (res.status === 401) {
+        setAuthenticated(false);
+        setAuthToken('');
+        writeStoredToken('');
+        throw new Error('Admin session expired. Please sign in again.');
+      }
+
+      if (!res.ok) {
+        const errText = await res.text();
+        let errDetail = `HTTP ${res.status}`;
+        try {
+          const parsed = JSON.parse(errText) as { detail?: string };
+          if (parsed?.detail) errDetail = parsed.detail;
+        } catch {
+          /* ignore non-JSON error */
+        }
+        throw new Error(errDetail);
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('content-disposition') || '';
+      const match = /filename="([^"]+)"/i.exec(disposition);
+      const fallbackStamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const filename = match?.[1] || `nexusgate-backup-${fallbackStamp}.${fmt}`;
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(url);
+
+      notify(`Manual database backup downloaded (${fmt.toUpperCase()})`);
+    } catch (err) {
+      const msg =
+        (err as Error)?.name === 'AbortError'
+          ? 'Database backup timed out — please retry.'
+          : (err as Error)?.message || 'Failed to export database backup';
+      notify(msg, 'error');
+    } finally {
+      window.clearTimeout(timer);
+      setBackupLoading(false);
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col bg-slate-50 dark:bg-[#090b10] text-slate-900 dark:text-slate-100">
       {/* Toast Notification */}
@@ -1891,6 +2268,32 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
 
                 <button
                   type="button"
+                  onClick={() => switchTab('alerts')}
+                  className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
+                    tab === 'alerts'
+                      ? 'bg-cyan-50 dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-slate-700'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#151b27]/60 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 whitespace-nowrap">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Alerts</span>
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] tabular-nums ${
+                      (alertsData?.summary.critical_count || 0) > 0
+                        ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                        : (alertsData?.summary.warning_count || 0) > 0
+                          ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                          : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {alertsData?.summary.total_alerts ?? 0}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => switchTab('webhooks')}
                   className={`w-full px-3 py-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                     tab === 'webhooks'
@@ -1962,13 +2365,15 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                       ? 'My Agent API Keys'
                       : tab === 'logs'
                       ? 'Live Request Logs'
+                      : tab === 'alerts'
+                      ? 'Proactive Alerts'
                       : 'Webhooks'}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 flex-1 md:max-w-lg lg:max-w-xl justify-end">
-                <div className="relative flex-1 max-w-md">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1 lg:max-w-3xl justify-end">
+                <div className="relative flex-1 min-w-[180px] max-w-sm">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     ref={searchInputRef}
@@ -1989,6 +2394,42 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}
+                </div>
+
+                <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700/80 p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setBackupFormat('json')}
+                    className={`px-2 py-1 rounded-md font-mono text-[11px] font-medium transition cursor-pointer ${
+                      backupFormat === 'json'
+                        ? 'bg-white dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Export backup as JSON"
+                  >
+                    JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBackupFormat('sql')}
+                    className={`px-2 py-1 rounded-md font-mono text-[11px] font-medium transition cursor-pointer ${
+                      backupFormat === 'sql'
+                        ? 'bg-white dark:bg-[#151b27] text-cyan-700 dark:text-cyan-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title="Export backup as SQL"
+                  >
+                    SQL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerDatabaseBackup()}
+                    disabled={backupLoading}
+                    className="ml-0.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                  >
+                    <Database className="w-3.5 h-3.5 shrink-0" />
+                    <span>{backupLoading ? 'Backing up...' : 'Trigger Manual Database Backup'}</span>
+                  </button>
                 </div>
 
                 {onOpenPlayground && (
@@ -2046,6 +2487,17 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                   </button>
                   <button
                     type="button"
+                    onClick={() => switchTab('alerts')}
+                    className={`px-2 py-0.5 rounded border transition cursor-pointer ${
+                      tab === 'alerts'
+                        ? 'bg-cyan-50 dark:bg-cyan-500/15 border-cyan-300 dark:border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                        : 'bg-white dark:bg-[#151b27] border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-500'
+                    }`}
+                  >
+                    Alerts: <strong className="font-mono">{filteredAlerts.length}</strong>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => switchTab('webhooks')}
                     className={`px-2 py-0.5 rounded border transition cursor-pointer ${
                       tab === 'webhooks'
@@ -2077,26 +2529,97 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                       Register any OpenAI-compatible, Gemini Native, or Anthropic Native endpoint with automatic 429 key rotation.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
+                      type="button"
+                      onClick={() => void testAllProviders()}
+                      disabled={testingAllProviders || providers.length === 0}
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <Activity className={`w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 ${testingAllProviders ? 'animate-pulse' : ''}`} />
+                      <span>
+                        {testingAllProviders
+                          ? `Testing All (${Object.keys(testingProviderIds).length}/${providers.length})...`
+                          : 'Test All Providers'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         loadProviders().catch(() => {});
                         loadAnalytics().catch(() => {});
                       }}
-                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5"
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Refresh Stats
                     </button>
                     <button
+                      type="button"
                       onClick={() => openProviderModal()}
-                      className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition flex items-center gap-1.5"
+                      className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add Provider
                     </button>
                   </div>
                 </div>
+
+                {(testingAllProviders || bulkTestSummary) && (
+                  <div
+                    className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+                      testingAllProviders
+                        ? 'bg-cyan-50/70 dark:bg-cyan-950/20 border-cyan-200 dark:border-cyan-800/60 text-cyan-900 dark:text-cyan-200'
+                        : bulkTestSummary && bulkTestSummary.failed === 0
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      {testingAllProviders ? (
+                        <RefreshCw className="w-4 h-4 animate-spin text-cyan-600 dark:text-cyan-400 shrink-0" />
+                      ) : bulkTestSummary && bulkTestSummary.failed === 0 ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      )}
+                      {testingAllProviders ? (
+                        <span>
+                          Running simultaneous connectivity checks across{' '}
+                          <strong className="font-mono">{providers.length}</strong> registered provider
+                          {providers.length === 1 ? '' : 's'}...
+                        </span>
+                      ) : bulkTestSummary ? (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="font-medium">
+                            Bulk Connectivity Check ({bulkTestSummary.completedAt}):
+                          </span>
+                          <span className="font-mono text-emerald-700 dark:text-emerald-300">
+                            {bulkTestSummary.passed} passed
+                          </span>
+                          <span className="font-mono text-rose-700 dark:text-rose-300">
+                            {bulkTestSummary.failed} failed
+                          </span>
+                          <span className="text-[11px] opacity-75">
+                            ({bulkTestSummary.total} total)
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                    {!testingAllProviders && bulkTestSummary && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkTestSummary(null);
+                          setProviderDiagnostics({});
+                        }}
+                        className="text-[11px] font-medium opacity-80 hover:opacity-100 underline cursor-pointer"
+                      >
+                        Clear results
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Recharts Hourly Volume & Token Consumption Panel */}
                 {providers.length > 0 && (
@@ -2472,14 +2995,18 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                             </label>
                             <div className="flex items-center gap-2">
                               <button
-                                onClick={() => testProvider(p)}
-                                className="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs text-slate-800 dark:text-slate-200 transition"
+                                type="button"
+                                onClick={() => void testProvider(p)}
+                                disabled={Boolean(testingProviderIds[p.id])}
+                                className="px-2.5 py-1 rounded bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs text-slate-800 dark:text-slate-200 transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                               >
-                                Test Connection
+                                {testingProviderIds[p.id] ? 'Testing...' : 'Test Connection'}
                               </button>
                               <button
+                                type="button"
                                 onClick={() => fetchModels(p)}
-                                className="px-2.5 py-1 rounded bg-cyan-50 dark:bg-cyan-950/70 hover:bg-cyan-100 dark:hover:bg-cyan-900/70 border border-cyan-300 dark:border-cyan-700/50 text-xs text-cyan-700 dark:text-cyan-300 transition"
+                                disabled={Boolean(testingProviderIds[p.id])}
+                                className="px-2.5 py-1 rounded bg-cyan-50 dark:bg-cyan-950/70 hover:bg-cyan-100 dark:hover:bg-cyan-900/70 border border-cyan-300 dark:border-cyan-700/50 text-xs text-cyan-700 dark:text-cyan-300 transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                               >
                                 Fetch Models
                               </button>
@@ -2489,11 +3016,21 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                           {/* Test / Discovered Models */}
                           {diag && (
                             <div className="text-xs rounded-lg p-3 bg-slate-50 dark:bg-[#090b10] border border-slate-200 dark:border-slate-800 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className={diag.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
-                                  {diag.message}
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`flex items-center gap-1.5 ${
+                                    diag.pending
+                                      ? 'text-cyan-600 dark:text-cyan-400'
+                                      : diag.ok
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {diag.pending && <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                                  <span>{diag.message}</span>
                                 </span>
                                 <button
+                                  type="button"
                                   onClick={() =>
                                     setProviderDiagnostics((prev) => {
                                       const copy = { ...prev };
@@ -2501,7 +3038,7 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                                       return copy;
                                     })
                                   }
-                                  className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                                  className="text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
@@ -3250,7 +3787,514 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
               </section>
             )}
 
-            {/* TAB 5: WEBHOOKS & REAL-TIME ALERTS */}
+            {/* TAB 5: PROACTIVE ALERTS */}
+            {tab === 'alerts' && (
+              <section className="space-y-6">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+                      Proactive Alerts &amp; Threshold Monitor
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Live warnings for providers or keys with high error rates, active 429 cooldowns, expiring keys, and keys nearing their RPM limit.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label className="flex items-center gap-1.5 bg-white dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap">
+                        Error ≥
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={alertsErrorThreshold}
+                        onChange={(e) => {
+                          const val = Math.min(100, Math.max(1, Number(e.target.value) || 10));
+                          setAlertsErrorThreshold(val);
+                          loadAlerts(undefined, val, alertsRpmThreshold).catch(() => {});
+                        }}
+                        aria-label="Error rate warning threshold percent"
+                        className="w-12 bg-transparent font-mono text-slate-900 dark:text-white text-right focus:outline-none tabular-nums"
+                      />
+                      <span className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">%</span>
+                    </label>
+
+                    <label className="flex items-center gap-1.5 bg-white dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400 text-[11px] whitespace-nowrap">
+                        RPM ≥
+                      </span>
+                      <input
+                        type="number"
+                        min={10}
+                        max={100}
+                        value={alertsRpmThreshold}
+                        onChange={(e) => {
+                          const val = Math.min(100, Math.max(10, Number(e.target.value) || 70));
+                          setAlertsRpmThreshold(val);
+                          loadAlerts(undefined, alertsErrorThreshold, val).catch(() => {});
+                        }}
+                        aria-label="RPM limit utilization threshold percent"
+                        className="w-12 bg-transparent font-mono text-slate-900 dark:text-white text-right focus:outline-none tabular-nums"
+                      />
+                      <span className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">%</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => loadAlerts().catch(() => {})}
+                      disabled={alertsLoading}
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-[#151b27] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${alertsLoading ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Summary Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Critical Alerts</div>
+                    <div
+                      className={`font-display text-2xl font-semibold tabular-nums ${
+                        (alertsData?.summary.critical_count || 0) > 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {alertsData?.summary.critical_count ?? 0}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Immediate action advised
+                    </div>
+                  </div>
+
+                  <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Warnings</div>
+                    <div
+                      className={`font-display text-2xl font-semibold tabular-nums ${
+                        (alertsData?.summary.warning_count || 0) > 0
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {alertsData?.summary.warning_count ?? 0}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Approaching configured limits
+                    </div>
+                  </div>
+
+                  <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Error Rate &amp; Cooldowns
+                    </div>
+                    <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                      {(alertsData?.summary.elevated_error_alerts ?? 0) +
+                        (alertsData?.summary.active_cooldowns ?? 0)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {alertsData?.summary.active_cooldowns ?? 0} active 429 cooldowns
+                    </div>
+                  </div>
+
+                  <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      RPM Threshold Alerts
+                    </div>
+                    <div className="font-display text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
+                      {alertsData?.summary.rpm_limit_alerts ?? 0}
+                      <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                        {' '}
+                        / {alertsData?.summary.monitored_rpm_keys ?? 0}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      RPM-capped client keys
+                    </div>
+                  </div>
+                </div>
+
+                {/* Category Filter Strip */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {(
+                      [
+                        ['all', `All (${alertsData?.summary.total_alerts ?? 0})`],
+                        ['critical', `Critical (${alertsData?.summary.critical_count ?? 0})`],
+                        ['warning', `Warnings (${alertsData?.summary.warning_count ?? 0})`],
+                        ['error_rate', 'Error Rates & Cooldowns'],
+                        ['rpm_limit', 'RPM & Expiry'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setAlertsCategoryFilter(key)}
+                        className={`px-3 py-1.5 rounded-lg border transition cursor-pointer tabular-nums ${
+                          alertsCategoryFilter === key
+                            ? 'bg-cyan-50 dark:bg-[#151b27] border-cyan-300 dark:border-cyan-500/40 text-cyan-800 dark:text-cyan-300 font-medium'
+                            : 'bg-white dark:bg-[#0f131c] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => switchTab('webhooks')}
+                    className="text-xs text-cyan-700 dark:text-cyan-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Configure Webhook Notifications</span>
+                  </button>
+                </div>
+
+                {/* Active Alerts Feed */}
+                <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  {alertsLoading && !alertsData ? (
+                    <div className="p-6 space-y-3">
+                      <div className="h-14 rounded-lg bg-slate-100 dark:bg-[#151b27] animate-pulse" />
+                      <div className="h-14 rounded-lg bg-slate-100 dark:bg-[#151b27] animate-pulse" />
+                    </div>
+                  ) : filteredAlerts.length === 0 ? (
+                    <div className="px-6 py-12 text-center space-y-2.5">
+                      <div className="w-10 h-10 mx-auto rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {alertsData?.alerts.length
+                          ? 'No alerts matched the current filter'
+                          : 'All monitored keys & providers look healthy'}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto tabular-nums">
+                        Monitoring upstream providers and key pools against error rate ≥{' '}
+                        {alertsErrorThreshold}% and client key utilization ≥ {alertsRpmThreshold}% RPM.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {filteredAlerts.map((alert) => {
+                        const isCrit = alert.severity === 'critical';
+                        return (
+                          <div
+                            key={alert.id}
+                            className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-[#151b27]/40 transition-colors"
+                          >
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                <span
+                                  className={`font-mono font-semibold px-2 py-0.5 rounded border ${
+                                    isCrit
+                                      ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-500/40'
+                                      : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40'
+                                  }`}
+                                >
+                                  {isCrit ? 'CRITICAL' : 'WARNING'}
+                                </span>
+                                <span className="font-mono text-slate-500 dark:text-slate-400">
+                                  {alert.category === 'error_rate'
+                                    ? 'Error Rate'
+                                    : alert.category === 'rpm_limit'
+                                      ? 'RPM Limit'
+                                      : alert.category === 'cooldown'
+                                        ? '429 Cooldown'
+                                        : 'Key Expiry'}
+                                </span>
+                                <span aria-hidden="true" className="text-slate-400">
+                                  ·
+                                </span>
+                                <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+                                  {alert.metric_label}: <strong>{alert.metric_value}</strong> ({alert.threshold_label})
+                                </span>
+                              </div>
+
+                              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                                {alert.title}
+                              </div>
+                              <p className="text-xs text-slate-600 dark:text-slate-400">
+                                {alert.description} — <span className="text-slate-700 dark:text-slate-300">{alert.action_hint}</span>
+                              </p>
+                            </div>
+
+                            {/* Proactive Key & Provider Actions */}
+                            <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
+                              {alert.category === 'cooldown' && alert.resource_type === 'provider_key' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await resetKeyCooldown(alert.resource_id);
+                                      await loadAlerts();
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium cursor-pointer"
+                                  >
+                                    Clear Cooldown
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => switchTab('providers')}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    Manage Pool
+                                  </button>
+                                </>
+                              )}
+
+                              {alert.category === 'error_rate' && alert.resource_type === 'provider_key' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void disableProviderKeyFromAlert(
+                                        alert.resource_id,
+                                        alert.resource_name
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-medium cursor-pointer"
+                                  >
+                                    Disable Key
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => switchTab('providers')}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    View Provider
+                                  </button>
+                                </>
+                              )}
+
+                              {alert.category === 'error_rate' && alert.resource_type === 'provider' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void pauseProviderFromAlert(
+                                        alert.resource_id,
+                                        alert.resource_name
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 font-medium cursor-pointer"
+                                  >
+                                    Pause Provider
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => switchTab('logs')}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    Inspect Logs
+                                  </button>
+                                </>
+                              )}
+
+                              {alert.category === 'rpm_limit' && alert.resource_type === 'client_key' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void bumpClientKeyRpm(
+                                        alert.resource_id,
+                                        Number(alert.metrics.rpm_limit || 60),
+                                        alert.resource_name
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium cursor-pointer"
+                                  >
+                                    Bump RPM +50%
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cur = Number(alert.metrics.rpm_limit || 60);
+                                      setRpmAdjustModal({
+                                        open: true,
+                                        keyId: alert.resource_id,
+                                        label: alert.resource_name,
+                                        currentLimit: cur,
+                                        newLimit: String(cur * 2),
+                                      });
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    Set RPM
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void revokeClientKeyFromAlert(
+                                        alert.resource_id,
+                                        alert.resource_name
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 cursor-pointer"
+                                  >
+                                    Revoke
+                                  </button>
+                                </>
+                              )}
+
+                              {alert.category === 'expiry' && alert.resource_type === 'client_key' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void extendClientKeyExpiry(
+                                        alert.resource_id,
+                                        alert.resource_name,
+                                        7
+                                      )
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium cursor-pointer"
+                                  >
+                                    Extend +7d
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => switchTab('keys')}
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    Open Keys
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* RPM Quota Headroom Watchlist */}
+                <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#151b27]/70 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Gauge className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                          Client Key RPM Headroom Watchlist
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Active client keys with configured per-minute rate limits
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => switchTab('keys')}
+                      className="text-xs text-cyan-700 dark:text-cyan-400 hover:underline cursor-pointer"
+                    >
+                      Manage Agent API Keys
+                    </button>
+                  </div>
+
+                  {filteredRpmWatchlist.length === 0 ? (
+                    <div className="px-4 py-6 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        No active client keys currently have an RPM limit configured.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => switchTab('keys')}
+                        className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 cursor-pointer"
+                      >
+                        Configure Key Limits
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-100 dark:bg-[#151b27] text-slate-600 dark:text-slate-400 uppercase text-[11px]">
+                          <tr>
+                            <th className="px-4 py-2.5">Key Label</th>
+                            <th className="px-4 py-2.5">Key Prefix</th>
+                            <th className="px-4 py-2.5">Current / Limit</th>
+                            <th className="px-4 py-2.5">Utilization</th>
+                            <th className="px-4 py-2.5 text-right">Proactive Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                          {filteredRpmWatchlist.map((row) => {
+                            const pct = Math.min(100, row.utilization_pct);
+                            const barColor =
+                              row.utilization_pct >= 90
+                                ? 'bg-rose-500'
+                                : row.utilization_pct >= alertsRpmThreshold
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500';
+                            return (
+                              <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-[#151b27]/40">
+                                <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-white">
+                                  {row.label}
+                                  {row.tag && (
+                                    <span className="ml-2 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                      [{row.tag}]
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5 font-mono text-slate-500 dark:text-slate-400">
+                                  {row.key_prefix}
+                                </td>
+                                <td className="px-4 py-2.5 font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                                  {row.current_rpm} / {row.rpm_limit} RPM
+                                </td>
+                                <td className="px-4 py-2.5 min-w-[160px]">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className={`h-full ${barColor} transition-all`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                    <span className="font-mono text-[11px] tabular-nums w-12 text-right text-slate-700 dark:text-slate-300">
+                                      {row.utilization_pct}%
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void bumpClientKeyRpm(row.id, row.rpm_limit, row.label)
+                                    }
+                                    className="px-2.5 py-1 rounded bg-slate-100 dark:bg-[#151b27] hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    +50% RPM
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRpmAdjustModal({
+                                        open: true,
+                                        keyId: row.id,
+                                        label: row.label,
+                                        currentLimit: row.rpm_limit,
+                                        newLimit: String(row.rpm_limit * 2),
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded bg-cyan-50 dark:bg-cyan-950/60 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 border border-cyan-300 dark:border-cyan-800 text-cyan-700 dark:text-cyan-300 cursor-pointer"
+                                  >
+                                    Edit RPM
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* TAB 6: WEBHOOKS & REAL-TIME ALERTS */}
             {tab === 'webhooks' && (
               <section className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -4230,6 +5274,85 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
                     Save Tag
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Proactive RPM Limit Adjustment Modal */}
+      {rpmAdjustModal.open && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/50 dark:bg-black/75 flex items-center justify-center p-4"
+          onClick={() =>
+            setRpmAdjustModal({
+              open: false,
+              keyId: null,
+              label: '',
+              currentLimit: 60,
+              newLimit: '120',
+            })
+          }
+        >
+          <div
+            className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-700 rounded-xl w-full max-w-sm p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Adjust Key RPM Limit
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Update per-minute request ceiling for{' '}
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {rpmAdjustModal.label}
+                </strong>{' '}
+                (currently <span className="font-mono tabular-nums">{rpmAdjustModal.currentLimit}</span> RPM).
+              </p>
+            </div>
+            <form onSubmit={submitCustomRpmLimit} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="adjust-rpm-input"
+                  className="block font-medium text-slate-700 dark:text-slate-300"
+                >
+                  New RPM Limit
+                </label>
+                <input
+                  id="adjust-rpm-input"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  required
+                  value={rpmAdjustModal.newLimit}
+                  onChange={(e) =>
+                    setRpmAdjustModal((prev) => ({ ...prev, newLimit: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#090b10] border border-slate-300 dark:border-slate-700 font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRpmAdjustModal({
+                      open: false,
+                      keyId: null,
+                      label: '',
+                      currentLimit: 60,
+                      newLimit: '120',
+                    })
+                  }
+                  className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-[#151b27] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-medium cursor-pointer"
+                >
+                  Save Limit
+                </button>
               </div>
             </form>
           </div>

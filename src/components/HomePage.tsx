@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Copy, Cpu, Play, ShieldCheck, Terminal } from 'lucide-react';
+import { ArrowRight, Bot, Check, Copy, Cpu, Play, ShieldCheck, Terminal } from 'lucide-react';
 import heroGatewayImg from '../assets/images/hero_gateway_mesh_1796440728057.jpg';
 
-export type AppView = 'home' | 'playground' | 'console' | 'dashboard' | 'files' | 'deploy';
+export type AppView = 'home' | 'agents' | 'playground' | 'console' | 'dashboard' | 'files' | 'deploy';
 
 interface HomePageProps {
   liveOrigin: string;
@@ -57,7 +57,7 @@ Model ID : agent-smart`;
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => onNavigate('console')}
@@ -68,11 +68,19 @@ Model ID : agent-smart`;
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('playground')}
+                onClick={() => onNavigate('agents')}
                 className="px-5 py-3 rounded-lg bg-white hover:bg-slate-100 dark:bg-[#0f131c] dark:hover:bg-[#151b27] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-sm font-medium transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Play className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
-                <span>Try API Playground</span>
+                <Bot className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                <span>Build AI Agent</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('playground')}
+                className="px-4 py-3 rounded-lg text-slate-700 hover:text-cyan-700 dark:text-slate-300 dark:hover:text-cyan-300 text-sm font-medium transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Play className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>API Playground</span>
               </button>
             </div>
           </div>
@@ -370,7 +378,14 @@ Model ID : agent-smart`;
             <span aria-hidden="true">·</span>
             <span>Self-Hosted AI API Gateway &amp; Smart Router</span>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
+            <button
+              type="button"
+              onClick={() => onNavigate('agents')}
+              className="hover:text-slate-800 dark:hover:text-slate-300 transition-colors cursor-pointer"
+            >
+              Agent Builder
+            </button>
             <button
               type="button"
               onClick={() => onNavigate('playground')}

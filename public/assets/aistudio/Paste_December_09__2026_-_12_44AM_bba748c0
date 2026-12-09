@@ -1,0 +1,1448 @@
+Superpowers
+Core skills library for Claude Code: TDD, debugging, collaboration patterns, and proven techniques
+
+Hook & skills
+obra/superpowers
+frontend-design icon
+frontend-design
+Frontend design skill for UI/UX implementation
+
+Skill
+anthropics/claude-plugins-official
+Design icon
+Design
+Accelerate design workflows — critique, design system management, UX writing, accessibility audits, research synthesis, and dev handoff. From exploration to pixel-perfect specs.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Marketing icon
+Marketing
+Create content, plan campaigns, and analyze performance across marketing channels. Maintain brand voice consistency, track competitors, and report on what's working.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Engineering icon
+Engineering
+Streamline engineering workflows — standups, code review, architecture decisions, incident response, and technical documentation. Works with your existing tools or standalone.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Vercel icon
+Vercel
+Build and deploy web apps and agents
+
+Hooks, agents, commands, connector & skills
+vercel/vercel-plugin
+Humanizer
+Community
+Rewrite AI-sounding text so it reads like the writer without changing what it says.
+
+Skill
+blader/humanizer
+Remotion icon
+Remotion
+Community
+Remotion video creation skills — best practices, animations, audio, captions, 3D, and more for building programmatic videos with React.
+
+Skills
+remotion-dev/claude-code-plugin
+Social Media Skills
+Community
+106 social media skills for AI agents — strategy, writing, video, design, platform growth, publishing, and analytics.
+
+Skills
+social-media-skills/skills
+telegram icon
+telegram
+Telegram channel for Claude Code — messaging bridge with built-in access control. Manage pairing, allowlists, and policy via /telegram:access.
+
+Local MCP server & skills
+anthropics/claude-plugins-official
+slack icon
+slack
+Slack AI tools for users and developers: interact with your workspace via the Slack MCP server and use skills to develop Slack apps.
+
+Commands, connector & skills
+slackapi/slack-mcp-plugin
+Canva icon
+Canva
+Create, edit, review, resize, and brand-check Canva designs with the Canva MCP server.
+
+Connector & skills
+canva-sdks/canva-skills
+Product Management icon
+Product Management
+Write feature specs, plan roadmaps, and synthesize user research faster. Keep stakeholders updated and stay ahead of the competitive landscape.
+
+Command, connectors & skills
+anthropics/knowledge-work-plugins
+Productivity icon
+Productivity
+Manage tasks, plan your day, and build up memory of important context about your work. Syncs with your calendar, email, and chat to keep everything organized and on track.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Legal icon
+Legal
+Speed up contract review, NDA triage, and compliance workflows for in-house legal teams. Draft legal briefs, organize precedent research, and manage institutional knowledge.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Adobe icon
+Adobe
+Brings together Adobe Creative Cloud tools for images, vectors, design, and video. Edit multiple assets at once, adapt for different platforms, and complete multi-step creative workflows for polished results.
+
+Connector & skills
+adobe/skills
+Unity icon
+Unity
+Unity's official plugin for Claude Code, with curated skills for game development, monetization, and performance optimization.
+
+Skill
+unity-technologies/unity-agent-plugin
+Atlassian MCP icon
+Atlassian MCP
+Connect to Atlassian products including Jira and Confluence. Search and create issues, access documentation, manage sprints, and integrate your development workflow with Atlassian's collaboration tools.
+
+Connector & skills
+atlassian/atlassian-mcp-server
+Sales icon
+Sales
+Prep calls, summarize and follow up, research accounts, review deals and pipeline, and write the forecast, using the CRM, email, calendar and chat tools your team already uses, or uploaded files. Updates records, drafts or sends email, posts to chat and books meetings when you ask.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+watch-video
+Community
+Make Claude watch any video. Local file, public URL (yt-dlp), or Jira attachment (fully automated). Extracts keyframes with ffmpeg, transcribes with local faster-whisper or hosted Groq/OpenAI Whisper, and produces a paste-ready evidence-bundle Markdown report.
+
+Skill
+marcinsufa/claude-watch-video
+skill-creator icon
+skill-creator
+Create new skills, improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, update or optimize an existing skill, run evals to test a skill, or benchmark skill performance with variance analysis.
+
+Skill
+anthropics/claude-plugins-official
+Desktop Commander icon
+Desktop Commander
+MCP server for terminal commands, process management, and file operations across text, code, PDF, DOCX, Excel, images, and structured data.
+
+Local MCP server & skills
+wonderwhy-er/desktopcommandermcp
+supabase icon
+supabase
+Official Supabase plugin for Claude Code with bundled Supabase skills and MCP access for project management, database work, auth, storage, and Postgres best practices.
+
+Connector & skills
+supabase-community/supabase-plugin
+image-generation
+Community
+Model-agnostic prompting guide for modern text-to-image models. Distilled from public guides for Imagen, Gemini Image, GPT Image, DALL-E, Stable Diffusion, Flux, Ideogram, Leonardo, and Midjourney.
+
+Skill
+ahmedraza28/image-generation-skill
+Skills For Real Engineers
+Community
+Matt Pocock's agent skills for real engineering: grilling, spec/ticket flows, TDD, code review, domain modelling and more. Plug-and-play, not vibe coding.
+
+Skills
+mattpocock/skills
+Finance icon
+Finance
+Streamline finance and accounting workflows, from journal entries and reconciliation to financial statements and variance analysis. Speed up audit prep, month-end close, and keeping your books clean.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+caveman
+Community
+Talk like caveman. Short words, short sentences, no fluff.
+
+Skill
+akramsystems/caveman
+animation-studio
+Community
+Make hand-drawn animated short films where every frame is drawn in code and the soundtrack is synthesized in code, perfectly synced from one shared score. Outputs a finished 1080p MP4: 16:9, or vertical 9:16 for Reels / TikTok / Shorts.
+
+Skill
+i-afaqrashid/claude-animation-studio
+roblox-dev
+Community
+Roblox/Luau game development toolkit: exploit-proof remotes, safe DataStores, strict typing, performance, architecture, UI and testing patterns from real production game development. Skills auto-activate when you work on Luau code; commands scaffold projects and systems.
+
+Agent & skills
+ivar-anon/roblox-dev
+design-skills icon
+design-skills
+Community
+Ten UX and design skills that give coding agents deep knowledge of established design frameworks: research, critique, accessibility, journey mapping, design systems, strategy, interaction design, design ops, UX writing, and visual elevation.
+
+Skills
+cuellarfr/design-skills
+Bio Research icon
+Bio Research
+Connect to preclinical research tools and databases (literature search, genomics analysis, target prioritization) to accelerate early-stage life sciences R&D
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Claude Security plugin icon
+Claude Security plugin
+Find and fix vulnerabilities before attackers exploit them. A team of agents maps your code, hunts for exploitable flaws and challenges every finding, so you spend your time on real bugs. Get patches analyzed by a panel of agents, and apply them when you choose. Triage other scanners' results, build a threat model, review pull requests with a GitHub Action, and see your hosted Claude Security findings.
+
+Hooks, agents & skills
+anthropics/claude-plugins-official
+claude-code-setup icon
+claude-code-setup
+Analyze codebases and recommend tailored Claude Code automations such as hooks, skills, MCP servers, and subagents.
+
+Skill
+anthropics/claude-plugins-official
+Figma icon
+Figma
+Community
+Figma design platform integration. Access design files, extract component information, read design tokens, and translate designs into code. Bridge the gap between design and development workflows.
+
+Connector & skills
+figma/mcp-server-guide
+Unreal Engine Skills icon
+Unreal Engine Skills
+Control Unreal Editor directly from Claude Code via MCP. Hundreds of tools exposed via Unreal's ToolsetRegistry across 30+ toolsets: actors, blueprints, materials, Niagara, Control Rigs, Sequencer, State Trees, widgets, Gameplay Ability System, automation testing, and more.
+
+Hook & skills
+epicgames/unreal-engine-skills-for-claude-code-plugin
+Stripe icon
+Stripe
+Stripe development plugin for Claude
+
+Hooks, commands, connector & skills
+stripe/ai
+Website Design
+Community
+Design and build websites and landing pages that look like a real product, not AI output: pick a design direction from real websites, write it down as a DESIGN.md, build pages that work on phone and desktop, and review what you have. Optional: the UXKIN MCP server for 15k+ design systems taken from real websites, each with a DESIGN.md.
+
+Commands, connector & skills
+uxkin/agent
+Plugin Management icon
+Plugin Management
+Create, customize, and manage plugins tailored to your organization's tools and workflows. Configure MCP servers, adjust plugin behavior, and adapt templates to match how your team works.
+
+Skills
+anthropics/knowledge-work-plugins
+Hostinger Connector
+Deploy, manage and monitor Hostinger services — Websites, Domains & DNS, Ecommerce, Email, Email Marketing, WordPress, Subscriptions & Payments, and VPS. Runs as a remote MCP server with browser (OAuth) sign-in — nothing to install locally.
+
+Connector & skills
+hostinger/claude-plugin
+Operations icon
+Operations
+Optimize business operations — vendor management, process documentation, change management, capacity planning, and compliance tracking. Keep your organization running efficiently.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Creative Claw
+Community
+Turn product photos into video ads and ad variations for TikTok, Instagram Reels and YouTube Shorts. AI image and video generation with Nano Banana, Seedance and Gemini Omni, voiceover and text to speech with ElevenLabs, and music with Mureka. Image to video, text to video, voice cloning, sound effects, UGC ads, product photoshoots, consistent characters and multi-shot films for social media and marketing. After adding, open the plugin's Connectors tab and sign in to Creative Claw.
+
+Connector & skills
+creativeclawco/creative-claw-marketplace
+discord icon
+discord
+Discord channel for Claude Code — messaging bridge with built-in access control. Manage pairing, allowlists, and policy via /discord:access.
+
+Local MCP server & skills
+anthropics/claude-plugins-official
+expo icon
+expo
+Official Expo skills for building, deploying, upgrading, and debugging Expo apps
+
+Hooks, connector & skills
+expo/skills
+Kling AI icon
+Kling AI
+Community
+Turn ideas into images and videos with Kling AI in Claude. Create from text or reference images, apply motion control, reuse subjects from your Elements library, and track generation progress—all through natural language.
+
+Connector & skills
+klingai-tech/claude-plugin
+instagram icon
+instagram
+Answer Instagram DMs and comments from Claude: sign in with Instagram to see your conversations and comments and send the replies you approve, or paste a conversation to get a reply drafted in your voice, a quick read of the lead and a suggested next step.
+
+Connector & skills
+riasistemas/claude-channel-instagram
+YouTube Transcriber icon
+YouTube Transcriber
+Community
+Transcribe YouTube videos and playlists using browser-based caption extraction — free, no API key needed
+
+Skill
+msapps-mobile/claude-plugins
+Motion Reel
+Community
+Showreel-grade motion videos rendered from code: real product assets, a measured beat grid, a signed-off shot list, 2-D canvas and three.js 3-D on the GPU, synthesized score and SFX, a critique loop on contact sheets, and frame-exact 16:9 / 9:16 / 1:1 delivery at -14 LUFS. Music and lyric videos for a supplied song, with word-aligned lyrics and a singer lip-synced to the vocal. No accounts or API keys needed; add motion-reel-voice for ElevenLabs voice-over.
+
+Skill
+aries-spring/motion-reel
+databricks icon
+databricks
+Databricks skills for the CLI, Apps, Lakebase, Model Serving, Lakeflow Jobs, Spark Declarative Pipelines, Declarative Automation Bundles (DABs), and classic-to-serverless migration.
+
+Hooks, commands & skills
+databricks/databricks-agent-skills
+obsidian icon
+obsidian
+Community
+New
+Work with local Obsidian vaults using the Obsidian CLI and skills for Markdown, Bases, Canvas, Sync and Publish, web extraction, and templates.
+
+Skills
+obsidianmd/obsidian-skills
+PDF Viewer icon
+PDF Viewer
+View, annotate, and sign PDFs in a live interactive viewer. Mark up contracts, fill forms with visual feedback, stamp approvals, and place signatures — then download the annotated copy.
+
+Commands, local MCP server & skill
+anthropics/knowledge-work-plugins
+Cloudflare icon
+Cloudflare
+Build, test, and deploy applications on Cloudflare with platform guidance Skills and the Cloudflare MCP server.
+
+Connector & skills
+cloudflare/skills
+microsoft-docs icon
+microsoft-docs
+Access official Microsoft documentation, API references, and code samples for Azure, .NET, Windows, and more.
+
+Connector & skills
+microsoftdocs/mcp
+shopify-ai-toolkit icon
+shopify-ai-toolkit
+(No description)
+
+Hooks & skills
+shopify/shopify-ai-toolkit
+UI Design Review
+Community
+Review any app or website screen the way a senior designer would: look at the rendered result on phone and desktop, list what to fix most important first, fix the issues you pick in your app's own style, and compare with how real products solve the same thing. Optional: the UXKIN MCP server for real iOS app screens and user journeys and design systems from real websites.
+
+Commands, connector & skills
+uxkin/agent
+claude-md-management icon
+claude-md-management
+Tools to maintain and improve CLAUDE.md files - audit quality, capture session learnings, and keep project memory current.
+
+Command & skill
+anthropics/claude-plugins-official
+sentry icon
+sentry
+Sentry Plugin for Claude Code to help with debugging including MCP and skill capabilities.
+
+Connector & skills
+getsentry/plugin-claude
+imessage icon
+imessage
+iMessage channel for Claude Code — reads chat.db directly, sends via AppleScript. Built-in access control; manage pairing, allowlists, and policy via /imessage:access.
+
+Local MCP server & skills
+anthropics/claude-plugins-official
+Human Resources icon
+Human Resources
+Streamline people operations — recruiting, onboarding, performance reviews, compensation analysis, and policy guidance. Maintain compliance and keep your team running smoothly.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+posthog icon
+posthog
+Access PostHog analytics, feature flags, experiments, error tracking, and insights directly from your AI coding tool. Optionally capture Claude Code sessions to PostHog LLM Analytics.
+
+Hooks, agent, commands, connector & skills
+posthog/ai-plugin
+SEO Audit
+Community
+SEO audit, website audit, technical SEO, on-page SEO and ecommerce SEO for your own site, Shopify or online store, WordPress site or blog. Use it when pages are not indexed or not showing up on Google, organic traffic dropped after a relaunch or platform move, you have a Search Console or crawler export to read, you want to know what to fix first, or an agency or tool sent a list of SEO issues and you need to know which ones matter. Also checks one page's title and description, and a site's
+
+Skills
+grayskripko/marketing-skills
+Superdesign icon
+Superdesign
+Design or redesign frontend UI, presentations, and marketing graphics on the Superdesign infinite canvas. Uses approved slide outlines, project context, and branchable drafts you refine.
+
+Skill
+superdesigndev/superdesign-skill
+VectorLab UI/UX Skills
+Community
+VectorLab UI/UX, microcopy, and visual taste skills: low-friction, high-taste interfaces for any frontend stack.
+
+Skills
+vectorlabau/skills
+Apify icon
+Apify
+Run ready-made Actors from Apify, the largest marketplace of tools for AI, or build and publish your own.
+
+Agent, connector & skills
+apify/apify-claude-code-plugin
+video-shotcraft
+Community
+Craft cinematic product videos with Remotion using shot recipes, motion previews, reusable components, SFX, and a production-ready template.
+
+Skill
+vincentwei1021/video-shotcraft
+AI Video Editor & Timeline by ManyMotions
+Community
+AI video editor: generate shots and images, then cut them on a real multi-track timeline with trims, transitions and burned-in captions, and export an MP4, all driven by Claude in your ManyMotions account.
+
+Commands, connector & skills
+clipwave-io/clipwave-plugins
+Humanize Writing
+Community
+Rewrites a draft so it reads like a person wrote it for its reader, adding nothing the draft did not say: removes the templates current models write in, says each point in the writer's own voice, keeps technical text's steps and figures, and checks every edit against the draft.
+
+Skill
+traction-ai-labs/skills
+Notion icon
+Notion
+Notion Skills + Notion MCP server packaged as a Claude Code plugin.
+
+Commands, connector & skills
+makenotion/claude-code-notion-plugin
+AI Skills
+Community
+A skill library for disciplined software work: planning, test-first implementation, code and security review, git hygiene, and session handoff. Invoked as zizi-skills:<skill> once installed.
+
+Skills
+ziazon/ai-team-skills
+equity-research icon
+equity-research
+Equity research tools: earnings analysis, initiating coverage reports, and research workflows
+
+Commands & skills
+anthropics/financial-services
+humanizer
+Community
+Remove signs of AI-generated writing from text and rewrite in the author's actual voice. Based on Wikipedia's Signs of AI Writing guide plus a statistical voice fingerprint built from the author's own corpus.
+
+Hook & skill
+adelaidasofia/humanizer
+Brand Voice icon
+Brand Voice
+Discover your brand voice from existing documents and conversations, generate enforceable guidelines, and validate AI-generated content against your established tone and positioning.
+
+Agents, commands, connectors & skills
+anthropics/knowledge-work-plugins
+firecrawl icon
+firecrawl
+Scrape, search, crawl, and map the web with a single command.
+
+Command & skills
+firecrawl/firecrawl-claude-plugin
+design-superpowers
+Community
+Six Claude Code commands that make AI work like a design team: direction, design systems, product design, review, governance. Maturity-aware (L0 greenfield to L3 enterprise), Figma-optional via PluginOS, font-aware, behavior-validated.
+
+Skills
+lsdimi/design-superpowers
+IT Reelsmaker
+Community
+Edit vertical short videos (Reels, Shorts, TikTok) from talking-head footage in Claude Code: cut pauses and retakes by audio, virtual camera and on-brand motion graphics in Remotion, designed scenes for hooks, quotes, numbers and calls to action, word-timed subtitles, face-aware layout, loudness mastering and a 1080×1920 render. Brand profiles with a brand tone. Runs locally with ffmpeg, Node.js and Python.
+
+Skill
+itpartypattaya/reels-montage
+aws-core icon
+aws-core
+Build, deploy, and operate applications on AWS. Skills to author infrastructure-as-code (CDK, CloudFormation), use core services (Lambda, API Gateway, Step Functions, ECS/Fargate, ECR, IAM, Amazon Bedrock with Knowledge Bases and Guardrails, AWS Blocks, AWS Amplify), select and operate databases across relational, key-value, document, wide-column, graph, time-series, and in-memory engines (Aurora PostgreSQL/MySQL, Aurora DSQL, RDS, Oracle Database@AWS, DynamoDB, DocumentDB, Keyspaces, Neptune
+
+Hook, local MCP server & skills
+aws/agent-toolkit-for-aws
+Exa Deep Research icon
+Exa Deep Research
+Exa web search, content fetching, and multi-step research via MCP tools and skills.
+
+Connector & skills
+exa-labs/exa-mcp-server
+Obsidian Notes
+Community
+Reads, writes and maintains markdown so it works as an Obsidian vault and still renders on GitHub and in VS Code: a lint for broken and ambiguous links, orphans, duplicate basenames, missing index files and bad frontmatter; an index (map of content) writer; a wikilink-to-relative-markdown-link converter; one command to set a folder up as a vault; and the official Obsidian CLI when it is enabled. Evergreen: the skill re-researches Obsidian, its CLI and the agent integrations around it on a
+
+Skill
+m4bwav/obsidian-notes
+Study Desk
+Community
+Learn material you already have, honestly: flashcards, practice questions and mock exams drawn only from your notes, slides or textbook, each tied to its passage; grading that says what was right, missing and wrong; explanations in the material's own terms; a revision plan to your exam date.
+
+Skills
+najikay/claude-study-desk
+SEO-AEO-GEO Ultimate icon
+SEO-AEO-GEO Ultimate
+Community
+An autonomous SEO, AEO, GEO, and AI-search router that screens 27 evidence-first skills, executes every applicable specialist workflow, and returns one consolidated result.
+
+Skills
+oegeyilmaz9/seo-aeo-geo-ultimate
+Active Memory
+Community
+Switch to a fresh Claude chat without losing a single rule, correction or number. /amhandoff writes a complete handoff file, and a code word plus checkpoints warn you when it is time to switch.
+
+Hooks & skills
+klopyy/active-memory
+Claude for Financial Advisors icon
+Claude for Financial Advisors
+Ready-to-run workflows for financial advisors in Claude Cowork, drawing live data from the tools their firm already uses through third-party connectors. The plugin holds no client data, and the advisor approves any write back to an external system. Claude gathers, organizes, summarizes, compares and presents information, while the advisor exercises judgment, makes the recommendation and gives the advice. For financial professional use only; not investment, legal, or tax advice.
+
+Agents, connectors & skills
+anthropics/claude-for-financial-advisors
+Research Desk
+Community
+Research work you can stand behind: check that references are real, take faithful notes on a paper, compare papers, draft related work from your own sources, review a draft like a referee, decide between options with a weighted matrix, and get a judged second opinion. Says plainly what it could not verify.
+
+Local MCP server, connector & skills
+najikay/claude-research-skills
+unslop
+Community
+Writing guardrail against AI slop in German and English: word, rhythm and structure level, four modes, register profiles.
+
+Skill
+jlwin/unslop_ai
+Mobbin
+Give your AI agent 600,000+ real app screens, and the skills to use them. Includes the Mobbin MCP and a skill that redesigns your screen from patterns real apps ship, in your own design system, with the references behind every change.
+
+Connector & skills
+By Mobbin
+ffmpeg-llm icon
+ffmpeg-llm
+Community
+Helps Claude Code generate accurate, efficient FFmpeg commands from natural-language descriptions.
+
+Agent, command & skill
+rendi-api/ffmpeg-llm
+anti-ai-writing
+Community
+Edits any piece of writing to remove AI tells. Strips banned words, banned phrases, and banned structures (em dashes, the default rule of three, bullet lists with bold titles, formulaic transitions) at the sentence level, plus discourse-level tells that survive a surface edit (stated takeaways, single-track structure, manufactured closure, atmospheric openers). Includes a strict review mode that audits a draft and returns a verdict instead of a rewrite. Returns a clean rewrite plus a diagnosis
+
+Skill
+avectats7/anti-ai-writing
+Enterprise Search icon
+Enterprise Search
+Search across all of your company's tools in one place. Find anything across email, chat, documents, and wikis without switching between apps.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+TubeAlfred YouTube icon
+TubeAlfred YouTube
+Community
+YouTube transcripts, comments, channels, playlists, and evidence-backed audits. Fifteen skills over TubeAlfred's read-only YouTube API, each labelling what it observed, calculated, inferred, or could not fetch.
+
+Connector & skills
+tubealfred/youtube-skills
+Intuit QuickBooks icon
+Intuit QuickBooks
+Do your QuickBooks Online bookkeeping in Claude. New to QuickBooks? Create your company right in Claude and connect your bank to get started. Categorize and match transactions, reconcile accounts, and run reports like P&L, balance sheet, cash flow and A/R and A/P aging. Create and send invoices, estimates and payment links, and record bills, expenses and payments, always with a preview and your confirmation first. Switch between companies in one conversation.
+
+Connector & skills
+By Intuit
+Codesign
+Community
+CoDesign gives AI agents like Claude Code, Codex and PI a real design engine for genuine, editable designs, not flat images. Bring in what you have: InDesign, Photoshop, PowerPoint and PDF files stay editable. Exports print PDFs (CMYK, bleed) and videos. Every design opens in a built-in editor for manual fixes. Runs on your machine, no account.
+
+Local MCP server & skills
+imgly/codesign
+transcribe-so icon
+transcribe-so
+Community
+Transcribe audio and video (YouTube, podcasts, uploads) into speaker-labelled transcripts with chapters, cited Q&A, word timings, subtitles, and hosted captioned clips, via the transcribe.so remote MCP server.
+
+Command, connector & skills
+shsunmoonlee/transcribe-so-claude-plugin
+audit-suite
+Community
+16 skills: 10 expert audit lenses + full-audit orchestrator + 5 bundled reference skills. Review plans and code through the eyes of Design, UX, Frontend, Backend, Structural, Repo, Production, DX, Performance, and Accessibility engineers. Includes emil-design-engineering, vercel-react-best-practices, web-animation-design, web-design-guidelines, and make-interfaces-feel-better — zero external dependencies.
+
+Skills
+recusive/orbit-plugin
+ui-consistency
+Community
+Keeps new UI consistent with a project's existing pages. Your coding agent reads how they are built and writes new ones the same way.
+
+Hook & skills
+kamenkurtev/ui-consistency
+Caveman Mode: Short Answers
+Community
+Make Claude answer short and to the point: answer or code first, no filler, no repeated questions. A concise mode that saves reading time and output tokens.
+
+Command & skill
+petrovicistefan/claude-code-plugins
+Website Copywriting & Positioning
+Community
+Conversion copywriting for your own small-business or SaaS website: edit, diagnose and rewrite SaaS landing page copy, a sales page, homepage headline, pricing or about page. Edited text first with every number, name and claim kept, a plain diagnosis of what is broken (positioning, value proposition or messaging) before any rewrite, claims checked against your evidence, page drafts from your facts, and a brand voice guide from your own writing. Proof, testimonials and urgency are never invented.
+
+Skills
+grayskripko/marketing-skills
+Runway Dev icon
+Runway Dev
+Get guidance for integrating video, image and audio generation with the Runway API and official SDKs. Connect to your Runway Dev account to inspect available models and task errors, manage Model Routers and existing real-time avatars, and inspect recorded routing decisions.
+
+Connector & skills
+By Runway
+Writing Skills icon
+Writing Skills
+21 production writing-style skills for AI agents: 14 measurable frameworks (plain language, ASD-STE100, AP journalism, GOV.UK, Microsoft style, Google SRE postmortems, Amazon PR/FAQ, de-AI) and 7 character voices, as portable SKILL.md files.
+
+Skills
+surendranb/writing-skills
+Founder OS
+Community
+The open operating system for first-time founders: AI skills, flows, loops, and advisor agents spanning the whole founder journey - idea, validation, MVP, launch, fundraising, and operations. Theme-agnostic.
+
+Agents, commands & skills
+impactbrussels/founderos
+CellCog
+Community
+Powered by CellCog. Generate images, videos, PDFs, presentations, research reports, music, spreadsheets, 3D models, memes, diagrams, prototypes, game assets, stickers, and more — from natural language prompts. Any input, any deliverable.
+
+Command, connector & skills
+cellcog/cellcog-plugin
+Reverse Engineering
+Community
+Reverse engineering skill for Claude Code and other AI coding agents.
+
+Skill
+encidxvii/claude-reverse-engineering-skill
+commercial-legal icon
+commercial-legal
+Reviews vendor agreements, NDAs, and SaaS subscriptions against your sales-side or purchasing-side playbook, tracks renewals and cancel-by deadlines before they're missed, routes escalations to the right approver, and translates reviews into summaries business stakeholders will actually read.
+
+Agents, connectors & skills
+anthropics/claude-for-legal
+Windsor.ai Ads and Marketing Data icon
+Windsor.ai Ads and Marketing Data
+Analyze Instagram, Meta Ads (Facebook Ads), Google Ads, Google Analytics 4, YouTube, Search Console, TikTok, Google Business Profile and Facebook Pages in Claude, Cowork and Claude Code through Windsor.ai, along with LinkedIn, Shopify, Google Merchant Center, Amazon, Threads, Microsoft Ads, GoHighLevel, HubSpot, Salesforce, Stripe and the rest of Windsor.ai's 350+ sources, and make changes on many of them. Report on campaigns, keywords, search terms, quality score, impression share, ROAS and
+
+Agents, commands, connector & skills
+windsor-ai/claude-windsor-ai-plugin
+Adspirer icon
+Adspirer
+Cross-platform ad management for Google Ads, Meta Ads, TikTok Ads, and LinkedIn Ads. 91 tools for keyword research, campaign creation, performance analysis, and budget optimization.
+
+Agent, commands, connector & skills
+amekala/adspirer-mcp-plugin
+Humanize Kit
+Community
+AI pattern interrupter for Claude. Three skills — humanize, humanize-ig, voice-profiler — that build a voice fingerprint from your real writing and rewrite AI output to match it. Free + MIT. The free gateway to the paid Branded Mayhem skill lineup (https://brandedmayhem.com).
+
+Hook & skills
+branded-mayhem-collective-llc/humanize-kit
+Customer Support icon
+Customer Support
+Triage tickets, draft responses, escalate issues, and build your knowledge base. Research customer context and turn resolved issues into self-service content.
+
+Connectors & skills
+anthropics/knowledge-work-plugins
+Wix: AI website builder & custom domains icon
+Wix: AI website builder & custom domains
+Build your entire site and buy a domain right from the chat. Just ask Wix for the website you want, including all the functionality you need, and get a complete, business-ready site generated for you in minutes. You can also connect the perfect custom domain to your site and manage everything seamlessly in one place. If you like, you can edit your site with your AI agent or inside the Wix Harmony editor using tons more AI tools and smooth drag and drop. For developers: build and deploy Wix apps
+
+Connector & skills
+wix/skills
+plugin-dev icon
+plugin-dev
+Plugin development toolkit with skills for creating agents, commands, hooks, MCP integrations, and comprehensive plugin structure guidance
+
+Agents, command & skills
+anthropics/claude-plugins-official
+LinkedIn Career Intelligence - rankedin
+Community
+Understand where you stand professionally and decide what to do next. Get direction on your next career move, a job search that isn't working, changing careers, AI changing your job, or building your professional reputation — right away, with no upload. Add your own LinkedIn data export for personal profile scores, strengths and gaps, peer comparison, AI resilience and network insight.
+
+Connector & skills
+attainmax/rankedin-plugin
+pptx-deck-plugin
+Community
+Create polished PowerPoint (.pptx) presentations from plain text. Brand-agnostic — auto-detects colors from .potx templates or picks a palette. Includes 7 slide patterns: title, flow diagram, cards, metrics, timeline, summary.
+
+Skill
+atomic-man007/pptx-deck-plugin
+hookify icon
+hookify
+Easily create hooks to prevent unwanted behaviors by analyzing conversation patterns
+
+Hooks, agent, commands & skill
+anthropics/claude-plugins-official
+CV Builder
+Community
+Draft, tailor, review, and rewrite resume content as canonical cv-builder/v1 Markdown, then open it in the browser-based CV Builder through the public MCP server. No account is required; editing and PDF export stay in the browser.
+
+Connector & skills
+flodirka/cv-builder-plugin
+Video Cleanup
+Community
+Clean up speech audio (AI noise removal, loudness, stereo fixes) and picture quality in talking-head and demo videos, and add a logo watermark, name lower third and end card. Runs locally in Claude Code; needs Python and ffmpeg (Windows, macOS, Linux).
+
+Skill
+mehdi-ks/video-cleanup
+21st icon
+21st
+Community
+Find UI components and themes, retrieve their code, and use hosted 21st AI when enabled.
+
+Connector & skill
+21st-dev/magic-mcp
+market-researcher icon
+market-researcher
+Sector or theme to industry overview, competitive landscape, peer comps, and ideas shortlist
+
+Agent & skills
+anthropics/financial-services
+SpriteCook icon
+SpriteCook
+Community
+Generate sprites, cohesive UI kits, textures, and short animations in Claude with SpriteCook's guided game-art workflows.
+
+Connector & skills
+spritecook/claude-plugin
+research-superpowers
+Community
+Skill-driven research workflow for Claude Code and Cowork: idea → literature → ingest → analysis → draft → peer-review → publication. Methodology-aware (hermeneutic / quantitative / mixed). Focus-driven ingest: source pages capture project-specific extraction (claims relevant to a research focus), not generic summaries. MCP-aware: optional dao-paper-search-mcp + dao-searxng-mcp integration for verified citations and source-class detection. Click-friendly install via the scaffold-research-project
+
+Hook, agents & skills
+leiverkus/research-superpowers
+Claude for Manufacturing icon
+Claude for Manufacturing
+The manufacturing plugin. Skills for the work a plant actually runs on: joining the exports and systems into one dataset, quoting make-to-order jobs from drawings, writing nonconformances and 8Ds, diagnosing breakdowns, and reporting the morning numbers. Works with Microsoft 365, Oracle NetSuite, Infor M3 and Autodesk Fusion once connected, connects anything else through custom-connector, and runs on scheduled file exports when a system has no connector at all. Install and then ask Claude to
+
+Connector & skills
+By Anthropic
+Nimble icon
+Nimble
+Nimble web data toolkit — search, extract, map, crawl the web and work with structured data agents
+
+Agents, command, connector & skills
+nimbleway/agent-skills
+HubSpot Sales icon
+HubSpot Sales
+HubSpot sales workflows: contact import, call prep, daily brief, follow-up drafting, call logging, contact lookup, and pipeline overview
+
+Agents, connector & skills
+hubspot/hubspot-mcp-plugins
+resend icon
+resend
+Send and receive emails, build with React Email, follow deliverability best practices
+
+Connector & skills
+resend/resend-skills
+Job Hunt Copilot (India)
+Community
+Finds jobs posted in the last 48 hours at product companies across Indeed, LinkedIn, Naukri, Instahyre, Hirist and Workday career sites, then tailors an ATS-friendly resume (DOCX + PDF) for each role with a keyword match report, cover letter and recruiter messages. Never fabricates experience.
+
+Agent, commands & skills
+chavan-omkar/job-hunt-copilot
+SuperMe
+Think it through with the people who’ve done the work. SuperMe brings perspectives from top operator profiles across product, growth, and marketing. Ask for advice, ideas, or feedback, and you’ll see constructive pushback, key context, and relevant trade-offs debated in real time by the actual people who’ve done the work—not just a single, summarized chat response.
+
+Connector & skills
+By SuperMe
+revit-bim
+Community
+Connect Claude to Autodesk Revit and Dynamo. Generate ready-to-run Dynamo Python scripts, query model data, detect clashes, audit model health, manage parameters, create schedules, export IFC, and automate full BIM workflows — all from plain language.
+
+Hooks, agents & skills
+utopia5327/revit-bim
+Claude Education Skills Library
+Community
+165 evidence-based pedagogical skills for educators. Curriculum design, assessment, learning science, wellbeing, professional learning, historical thinking, and more.
+
+Skills
+garethmanning/claude-education-skills
+SuperMatt
+Community
+The best of Matt Pocock's Skills, Superpowers, and Compound Engineering. One complete, simple, supercharged SDLC system for your coding agent.
+
+Skills
+svyatov/supermatt
+brand-studio
+Community
+Brand strategy, briefs, identity systems, and brand reviews for your current brand or a named brand, independent of image prompting.
+
+Skills
+israelmusondaayliffe/plugins
+Dashboard Design
+Community
+Design and build dashboards and admin panels people can actually read: a clear layout and navigation, the few numbers that matter on top, charts and tables that fit the data, filters, and loading, empty and error states, checked on desktop and phone. Optional: the UXKIN MCP server for real app screens and design systems from real SaaS websites.
+
+Commands, connector & skills
+uxkin/agent
+Lovable icon
+Lovable
+Build, run and grow real apps from Claude with Lovable. Bundles the official Lovable MCP server (remote, OAuth 2.1) with 13 skills: launch pages, a CRM filled with lookalike customers, research and hiring trackers, plain-language answers from an app's live database, a workspace security review, root-cause fixes shipped live, and idea, spreadsheet or Claude Design to a working app. Every skill asks before spending credits and before publishing.
+
+Commands, connector & skills
+lovablelabs/mcp
+litigation-legal icon
+litigation-legal
+Manages the litigation portfolio — matters, deadlines, holds, demands, outside counsel — and does the work: claim charts (patent and civil), chronologies, depo prep, privilege logs, brief drafting. Adapts to how you work litigation: in-house, firm, or solo.
+
+Agent, connectors & skills
+anthropics/claude-for-legal
+ip-legal icon
+ip-legal
+Runs first-pass trademark clearance and freedom-to-operate triage, screens invention disclosures for initial patentability, drafts and triages cease-and-desist letters and DMCA takedowns (send and respond), checks open source compliance, reviews IP clauses, and tracks registrations and renewal deadlines.
+
+Agent, connectors & skills
+anthropics/claude-for-legal
+agentic-council
+Community
+Convene 20 agentic specialists on your hardest engineering problems. Distinct perspectives, unified design, actionable plans, every decision tracked. Ships sibling councils for finance, people, and revenue under their own slash commands.
+
+Agents, commands & skills
+dtsong/agentic-council
+Vibe Prospecting icon
+Vibe Prospecting
+Vibe Prospecting connects Claude to live B2B company and contact data so users can search, match, enrich, filter, and export prospects at scale. It turns natural-language requests into structured GTM workflows for lead generation, CRM enrichment, company research, executive discovery, and multi-step prospecting automation inside Claude Cowork and Claude Code.
+
+Command & skill
+explorium-ai/vibeprospecting-plugin
+Posty: Social Media Scheduler
+Community
+Social media scheduler for Claude: write, schedule and publish posts to Facebook, Instagram, X (Twitter), LinkedIn, TikTok, YouTube, Threads, Bluesky, Pinterest, Telegram, Discord and Slack, with a content calendar and photo and video uploads in full quality. Browser sign-in, no key.
+
+Connector & skill
+norbertlevente/posty-agent
+vidIQ
+Use live vidIQ creator intelligence to research YouTube and short-form video, analyze performance, and make stronger content decisions.
+
+Agent, connector & skills
+vid-io/vidiq-mcp
+Omniout: LLM Retries and Model Fallback
+Community
+Make your app's AI calls reliable: timeouts, retries with backoff, rate limit handling and fallback across OpenAI, Anthropic, Google and other models.
+
+Command & skill
+petrovicistefan/claude-code-plugins
+obsidian-sync
+Community
+Sync project markdown files to Obsidian vault for unified knowledge management. Supports symlink and copy modes.
+
+Command & skill
+chenlei1700/obsidian-sync
+airtable icon
+airtable
+Airtable is the database and operations layer for your agents — whether running product, marketing, sales, ops, HR, or a custom business app. It combines structured data with multiplayer visual surfaces (grid, kanban, calendar, gallery, timeline) humans and agents share — plus sync integrations to Jira, Salesforce, Zendesk, Google Drive, and Databricks. Makes Claude fluent in Airtable: bases and schema, records, and collaboration UI. Bundles the official Airtable MCP server.
+
+Connector & skills
+airtable/skills
+AnimatedWebs
+Community
+Build cinematic, animated websites from Claude Code: 1,600+ AnimatedWebs templates with live demos, cinematic video backgrounds, live WebGL gradients, animated UI components, design systems and Design Studio, through a 15-tool MCP server.
+
+Commands, connector & skills
+iboss21/animatedwebs-claude
+CodeRabbit icon
+CodeRabbit
+CodeRabbit is the governance and control layer for agentic software development helping developers trust AI written code.
+
+Agents, command, connector & skills
+coderabbitai/skills
+railway icon
+railway
+Railway agent skills and hosted MCP server for deploying, configuring, monitoring, and troubleshooting apps and infrastructure on Railway from Claude Code. Manage services, environments, deployments, databases, object storage, networking, and observability.
+
+Hook, connector & skill
+railwayapp/railway-skills
+twilio-developer-kit icon
+twilio-developer-kit
+Twilio Skills provide procedural knowledge for AI coding agents — which APIs to use, in what order, and what to avoid. Covers SMS, Voice, WhatsApp, Verify, SendGrid, Compliance, and 30+ products.
+
+Connector & skills
+twilio/ai
+Bigdata.com icon
+Bigdata.com
+Official Bigdata.com plugin providing financial research, analytics, and intelligence tools powered by Bigdata MCP.
+
+Connector & skills
+bigdata-com/bigdata-plugins-marketplace
+Backend Design
+Community
+Teaches Claude the reflexes of a senior backend engineer. Workflows, disciplines, and opinionated defaults for data modeling, migrations, queries, idempotency, error handling, observability, performance, security, authentication and authorization, debugging, and testing. Covers APIs, workers, CLIs, ETL, consumers, and cron jobs as first-class citizens.
+
+Hook, agents, commands & skills
+sheitabrk/backend-design
+UI/UX Behaves
+Community
+A design-system-agnostic UI/UX rule suite for software people depend on: every screen state gets a behave key (table.noResults, field.invalid, action.undo) with rules for accessibility, responsiveness and copy, grounded in Norman, Nielsen, Gestalt and UX writing, and free of deceptive patterns.
+
+Commands & skills
+lohbrandt/ui-ux-behaves
+Prompt Sharpener
+Community
+Rewrites every request into a clear, complete prompt and shows it before Claude starts work, with the guesses it made listed underneath. Behind the scenes, it checks outside facts like versions, prices, commands and limits against current sources, and flags only the ones it couldn't confirm.
+
+Hook & skill
+deezlesince74/prompt-sharpener
+kordoc
+Community
+Parse, generate, fill, patch, compare, validate, and render Korean official documents (HWP 3.x/5.x, HWPX, HWPML, PDF, DOCX, XLS/XLSX) in Claude — 공문서 프리셋 생성, 서식 보존 빈칸 채우기, 라운드트립 패치, 조판 SVG 렌더. Powered by the kordoc npm CLI/MCP — no Hancom Office required.
+
+Skill
+chrisryugj/kordoc
+Krea icon
+Krea
+Krea AI skills: generation workflows, marketing creative, product motion, and packaging design.
+
+Connector & skills
+krea-ai/skills
+Dropbox icon
+Dropbox
+The Dropbox plugin for Claude connects your Dropbox files directly to Claude, so you can search, organize, save generated content, and create sharing links without switching tools. It respects your existing Dropbox permissions, and Claude only works with files you already have access to.
+
+Connector & skills
+dropbox/dropbox-ai-plugins
+Local Whisper
+Community
+Skill for the Local Whisper MCP server: tells Claude how to transcribe audio and video with Whisper on your computer, and how to connect the server when it isn't reachable
+
+Skill
+orihuelaconde/local-whisper-mcp
+Teach Me
+Community
+Adaptive, evidence-backed teaching in English and simplified Modern Standard Arabic.
+
+Skill
+ahmed3bead/teach-me
+Render icon
+Render
+Deploy, debug, and monitor applications on Render. Includes skills, an agent, slash commands, a render.yaml validation hook, and the Render MCP server preconfigured over OAuth.
+
+Hook, agent, commands, connector & skills
+render-oss/render-plugin-claude-code
+VideoDB icon
+VideoDB
+Edit, clip, subtitle and search videos. The VideoDB server uploads media, creates shareable playback/download links, switches collections between public and private, sends webhook alerts and feedback, and can permanently delete media, collections and analysis data. Processing and GPU sandbox compute use account credits. Desktop screen/audio capture requires a local desktop app on macOS or Windows; it is unavailable through web/mobile chat or the hosted connector. Live monitoring and capture
+
+Commands, connector & skills
+video-db/skills
+Zapier icon
+Zapier
+Connect 8,000+ apps to your AI workflow. Discover, enable, and execute Zapier actions directly from your client.
+
+Connector & skills
+zapier/zapier-mcp
+mcp-server-dev icon
+mcp-server-dev
+Skills for designing and building MCP servers that work seamlessly with Claude — guides you through deployment models (remote HTTP, MCPB, local), tool design patterns, auth, and interactive MCP apps.
+
+Skills
+anthropics/claude-plugins-official
+Supermetrics Ads & Marketing Analytics icon
+Supermetrics Ads & Marketing Analytics
+Google Ads, Meta Ads (Facebook, Instagram), GA4, TikTok Ads, LinkedIn Ads, Search Console, Shopify, HubSpot, 150+ more: advertising analytics, marketing reporting, PPC, paid social, SEO, organic social. Social media scheduling and posting: schedule social posts, reply to comments. Weekly reports, daily checks, audits and alerts: ROAS, search terms, wasted spend, budget pacing, ad fatigue. Agency client reports, dashboards, campaign management. Read-only analysis; changes need your OK.
+
+Agent, connector & skills
+supermetrics-public/claude-marketing-plugin
+Prompt Optimizer
+Community
+Turn a rough draft into a clear, ready-to-send prompt for any AI. Returns one improved prompt; never runs the task.
+
+Skill
+bitcompool/prompt-optimizer-claude-plugin
+management-consulting
+Community
+Analyze RFPs, develop proposals, apply strategic frameworks, and build implementation plans. Create executive deliverables for strategy, operations, and transformation engagements.
+
+Skills
+anotb/management-consulting-plugin
+Marketing Psychology Kit
+Community
+Evidence grades and consumer-protection rule checks for the psychology in your marketing. Grade a claim such as 'losses hurt twice as much' against the original studies and their replications. Audit a page, email or paywall for the levers it uses: each one is quoted, graded and paired with the fact that makes it legitimate. Check countdowns, stock badges, reviews, 'was' prices, trials and cancellation paths against dated US, EU and UK rules. Read price tiers for anchors and decoys with the
+
+Skills
+grayskripko/marketing-skills
+Minecraft Modding
+Community
+Port, write, or debug Minecraft mods across loader/version changes (Fabric/Forge/NeoForge); tuned for Minecraft 26.x+.
+
+Skill
+wyatt-redmond/minecraft-modding
+privacy-legal icon
+privacy-legal
+Triages processing activities, generates PIAs, reviews DPAs as controller or processor, drafts DSAR responses within statutory timelines, and monitors policy drift against practice.
+
+Connectors & skills
+anthropics/claude-for-legal
+Research integrity
+Community
+Keeps a research claim inside the evidence that supports it. Labels how each claim is known, records sources that did not load, and requires a check that can fail. Instructions only: it sends nothing and fetches nothing.
+
+Skill
+chasehendrick/research-integrity
+AI Producer by OpusClip icon
+AI Producer by OpusClip
+New
+Create an editable talking-head video in chat. Upload footage, direct cuts, captions, reframing, and motion graphics, then open the AI Producer preview to refine or export.
+
+Connector & skills
+By OpusClip
+Manifold
+Community
+The free marketing data connector for AI agents, with marketing skills that run on it. One sign-in gives your agent live data from Google search, AI answers, Search Console, Google Analytics, Google Maps, Reddit, TikTok, Instagram, YouTube, Facebook, LinkedIn, the ad libraries, the app stores, Amazon, Google Shopping, and companies and people. No account with each platform, and no SEO subscription.
+
+Connector & skills
+manifoldmcp/marketing-skills
+hwpx-plugin
+Community
+python-hwpx 프로젝트가 직접 유지보수하는 first-party HWPX 에이전트 스킬. 편집은 순수 Python이며 최종 시각 검증은 필요 시 한컴 오라클을 사용합니다.
+
+Local MCP server & skill
+airmang/hwpx-plugins
+Mobile App Design (iOS)
+Community
+Design and build iPhone app screens and flows that feel native: onboarding, sign-up, paywalls, permissions, settings and more, checked against Apple's conventions and real iOS apps. Optional: the UXKIN MCP server for 300+ real iOS apps and their full user journeys.
+
+Commands, connector & skills
+uxkin/agent
+Tableau icon
+Tableau
+Explore Tableau content and generate/modify Tableau workbooks through the hosted Tableau MCP server.
+
+Connector & skills
+By Salesforce, Inc.
+Carta Cap Table icon
+Carta Cap Table
+Carta Cap Table plugin — skills and hooks for querying cap tables, grants, SAFEs, 409A valuations, financing rounds, and more
+
+Skills
+carta/plugins
+Career Desk
+Community
+A job search you can stand behind, built for entry-level applicants: review your CV like a recruiter, check your fit for a posting, tailor your CV and write a cover letter without inventing anything, prepare for the interview from your own experience, track your applications and compare offers.
+
+Skills
+najikay/claude-career-desk
+Design Council
+Community
+Channels five master designers — Jony Ive, Dieter Rams, Zaha Hadid, Bjarke Ingels, and Don Norman — as a consultative panel for any design work.
+
+Skill
+seevali/claude-skills
+copy-that-sells
+Community
+Copywriting skill for Claude. Write print ads, OOH/billboards, headlines, taglines, long-copy ads, landing pages, emails, social, product descriptions, manifestos. Combines D&AD Copy Book craft with Bly direct-response frameworks. Treats Cannes Lions and Clio Award print and OOH winners as the gold standard.
+
+Skill
+avectats7/copy-that-sells
+monday.com icon
+monday.com
+The official monday.com plugin for Claude Cowork. Manage boards, items, docs, and forms across work management, CRM, dev, service, and campaigns. Full read and write access via OAuth.
+
+Connector & skills
+mondaycom/monday-claude-cowork-plugin
+Slop Stopper
+Community
+Stop sounding like everyone else on the internet. We deserve better. Slop Stopper is a final review for anything you publish or send: it removes AI tells and formulaic writing, improves structure and headings, tightens the draft for its real reader, and checks facts, numbers and links. Works on LinkedIn posts, emails, blogs, webpages, reports and proposals. Never invents.
+
+Skill
+killclickie/happyinternet
+Odoo Tools
+Community
+Unified Odoo tooling for Claude: an MCP server (primary) plus a CLI fallback, covering Community, Enterprise and online instances across Odoo versions 10-19 with an automatic cross-version compatibility layer.
+
+Hook, agents, commands, local MCP server & skills
+transgenia/mcp-odoo-tools-ce-ee-and-online
+private-equity icon
+private-equity
+Private equity deal sourcing and workflow tools: company discovery, CRM integration, and founder outreach
+
+Commands & skills
+anthropics/financial-services
+MongoDB (Self-Managed MCP) icon
+MongoDB (Self-Managed MCP)
+Connect to any MongoDB deployment (Community, Enterprise Advanced, local dev container via Atlas CLI or Atlas clusters) through a self-managed MongoDB MCP Server using your connection string. Explore data, manage collections, optimize queries, and generate reliable code with MongoDB best practices.
+
+Local MCP server & skills
+mongodb/agent-skills
+strategy-frameworks
+Community
+Strategic Thinking Agent — meta-router for 47 business strategy frameworks (Porter Five Forces/Value Chain/Generic Strategies, Drucker MBO/5Q, BSC, Blue Ocean, Wardley Mapping, BCG Matrix, BMC, Lean Startup, OKR, Disruptive Innovation, Scenario Planning, Real Options, Game Theory, and more). Invoke /think to auto-select optimal frameworks.
+
+Skills
+ironyjk/strategy-frameworks
+Mercado Pago icon
+Mercado Pago
+Mercado Pago integration toolkit for Claude Code. One agent routes to four skills: mp-integrate (wizard for Checkout Pro, Checkout API, Bricks, QR Code, Point, Subscriptions, Marketplace, Wallet Connect, Payouts, and SmartApps — plus migration of legacy Instore integrations to the Orders API), mp-webhooks (HMAC-validated receiver scaffold and diagnostics), mp-test-setup (test users, credentials, and test cards), and mp-review (quality and security checks). Scaffolding works offline where possibl
+
+Hooks, agent, commands, connector & skills
+mercadopago/mercadopago-claude-marketplace
+deploy-on-aws icon
+deploy-on-aws
+Deploy applications to AWS with architecture recommendations, cost estimates, and IaC deployment. Generate validated AWS architecture diagrams as draw.io XML.
+
+Hook, local MCP servers, connector & skills
+awslabs/agent-plugins
+Parallel icon
+Parallel
+Search the web, read pages, research questions, and assess claims through Parallel's MCP server. Search, Fetch, and Decisions work without an account; Research requires sign-in. Includes CLI skills for deep research, enrichment, FindAll, and monitoring.
+
+Agent, connectors & skills
+By Parallel Web Systems
+Task Observer: Learn Your Preferences
+Community
+Turn your corrections into lasting rules in CLAUDE.md, so Claude Code remembers your package manager, style and conventions in every session.
+
+Commands & skill
+petrovicistefan/claude-code-plugins
+Game Trend Skills
+Community
+Live mobile game trend scans, idea brainstorming and evaluation, KPI tracking, agent build briefs and zero-budget launch plans for solo game devs.
+
+Skills
+malicaki/game-trend-skills
+snowflake-cortex-code icon
+snowflake-cortex-code
+Automatically route Snowflake prompts from Claude Code to Cortex Code for execution.
+
+Hooks & skills
+snowflake-labs/snowflake-ai-kit
+session-report icon
+session-report
+Generate an explorable HTML report of Claude Code session usage — tokens, cache efficiency, subagents, skills, and the most expensive prompts — from local ~/.claude/projects transcripts.
+
+Skill
+anthropics/claude-plugins-official
+investment-banking icon
+investment-banking
+Investment banking productivity tools: client and market insights, deck creation, financial analysis, and transaction management
+
+Commands & skills
+anthropics/financial-services
+AudioPod
+Community
+AudioPod's audio-processing tools inside Claude: transcribe recordings with speaker labels and subtitles, split songs into stems, remove background noise, separate speakers, and convert formats.
+
+Commands, connector & skills
+audiopodai/claude-plugin
+model-builder icon
+model-builder
+DCF, LBO, 3-statement, comps - live in Excel
+
+Agent & skills
+anthropics/financial-services
+Make icon
+Make
+New
+Turn recurring work you spot in Claude into Make automations and AI Agents that keep running in the cloud. Build, run, and manage them from Claude Chat, Cowork, or Claude Code, connected to the apps and data they need. Everything stays visible in Make's visual landscape, so you can inspect and change it anytime.
+
+Connector & skills
+By Make
+huggingface-skills icon
+huggingface-skills
+Core Hugging Face Hub operations through the hf CLI, including skill installation, repo management, jobs, datasets, models, Spaces, and discovery.
+
+Connector & skills
+huggingface/skills
+neon icon
+neon
+Manage your Neon backend with the Neon agent skills and the Neon MCP Server: Lakebase Postgres, Managed Better Auth, Realtime, Object Storage, Functions, the Data API, and AI Gateway
+
+Connector & skills
+neondatabase/agent-skills
+Headroom: Large File and Log Reader
+Community
+Work with huge logs, long docs, big JSON and CSV files without filling the context: outline first, read only what matters, keep a digest with line references.
+
+Command & skill
+petrovicistefan/claude-code-plugins
+10x-Team
+Community
+10x-Team Skills plugin for Claude Code for building real world application like you build with a team
+
+Commands & skills
+jaan-mustafa/10x-team
+Text To Cad icon
+Text To Cad
+Community
+New
+The text-to-cad plugin gives your agent local workflows for generating 3D models as STEP, GLB, STL or 3MF files. It also does design for manufacturing checks, generates engineering drawings, and connects to popular 3D printing, sheet metal and CNC fabrication services.
+
+Skills
+earthtojake/text-to-cad
+Product Marketing
+Community
+Positioning and messaging skills for B2B SaaS PMMs: ICP, alternatives map, buyer personas, market context, brand voice, positioning statements, message house, proof points and messaging playbooks.
+
+Commands, connectors & skills
+stefanoskarakasis/product-marketing-skills
+token-saver
+Community
+Reduce input token consumption in long Claude Code / CodeBuddy sessions through compact output, layered conversation snapshots (detailed + distilled), selective export, and a concept-organized cross-session Q&A knowledge base
+
+Commands & skill
+asdjasdsad/token-saver
+Prompt Master
+Community
+Rewrites rough prompts into clear ones and recommends which model and effort level to use for a task.
+
+Skill
+nishkarsh-shah/prompt-master
+ZoomInfo icon
+ZoomInfo
+Search companies and contacts, enrich leads, find lookalikes, and get AI-ranked contact recommendations. Pre-built skills chain multiple ZoomInfo tools into complete B2B sales workflows.
+
+Connector & skills
+zoominfo/zoominfo-mcp-plugin
+TinyFish icon
+TinyFish
+The complete web toolkit for your agent. Search the web and get answers in milliseconds. Fetch any URL and get clean markdown content back. Send a browser agent to navigate sites, fill forms, and extract structured data. Spin up a headless browser for full programmatic control when you need it.
+
+Connector & skills
+tinyfish-io/tinyfish-web-agent-integrations
+OpenClip
+Community
+Find and preview clips from long videos and game streams, export chosen clips with captions, and reuse transcripts for posts. Search the GTA VI Library for gameplay moments and download them. Caption short videos and edit media.
+
+Connector & skills
+openclip-app/claude-plugin
+paper-search
+Community
+Search academic papers via OpenAlex — find papers by keyword, look up details by DOI, with pagination and sorting
+
+Skill
+ykdojo/paper-search
+GeoAI Skills
+Community
+18 Agent Skills covering the full geospatial data science lifecycle: data engineering, remote sensing, Earth Engine, deep learning, spatial statistics, geostatistics, terrain, networks, LiDAR, trajectories, change detection, MCDA, PostGIS, cartography, and guarded ArcGIS Pro automation.
+
+Skills
+muend/geoai-skills
+Hyper Marketing
+Community
+Connect the Hyper MCP to run marketing end-to-end from Claude — Google, Meta, TikTok, Pinterest, Amazon & LinkedIn ads, organic social, SEO & AI-search research, competitor intel, ad creative, email, and analytics. 30 skills wrapping 100+ integrations and 500+ marketing tools.
+
+Connector & skills
+hyperfx-ai/marketing-skills
+Skills For Real React/React Native Engineers
+Community
+Skills for React/React Native Engineers. Straight from my .claude directory.
+
+Agents, commands & skills
+hzblj/skills
+playground icon
+playground
+Creates interactive HTML playgrounds — self-contained single-file explorers with visual controls, live preview, and prompt output with copy button
+
+Skill
+anthropics/claude-plugins-official
+dataink
+Community
+AI skills for effective data communication — visualization, storytelling, infographic design, dashboard layout, table design, and visualization review based on Tufte, Few, and Knaflic methodologies
+
+Hook & skills
+oh-da/dataink
+Runpod
+Official Runpod agent skills and MCP server — run Runpod tasks (pods, serverless, templates, volumes) with runpodctl and flash, plus conceptual guidance and worked golden paths.
+
+Command, connector & skills
+runpod/runpod-plugins-official
+law-student icon
+law-student
+Drills Socratically, briefs cases, builds outlines, runs bar prep sessions tuned to your jurisdiction, grades IRAC practice, and plans the study schedule — without ever writing it for you.
+
+Connectors & skills
+anthropics/claude-for-legal
+NetSuite AI Companion icon
+NetSuite AI Companion
+Guide AI assistants using NetSuite AI Connector.
+
+Skill
+oracle/netsuite-suitecloud-sdk
+Job Search by Develop21
+Community
+Job search & job tracker. Search Indeed, LinkedIn & company job sites. Your resume, questionnaires & career chat build your profile for honest fit reviews, resumes & cover letters in your own words.
+
+Connector & skill
+develop21-ai/claude-plugin
+claude-memory icon
+claude-memory
+Community
+Structured memory system for Claude Code — categorized memories with recall/remember patterns, startup injection, and file templates
+
+Hook & skill
+tars23364-bit/claude-memory
+Agent Protocols
+Community
+Structured engineering protocols for AI coding agents, covering the full software development lifecycle from spec to ship.
+
+Hook, agents, commands & skills
+arneesh/agent-protocols
+Matematic Humanizer
+Community
+Strips AI-writing patterns from English, Polish and Portuguese text: inflated wording, filler, the rule of three, chatbot artefacts, calques, and flat, uniform sentence rhythm. Three language editions with native word lists and typography. Rewrites wording and keeps the facts. No connectors and no network calls of its own.
+
+Skills
+matematicsolutions/matematic-humanizer
+Prompt Design
+Community
+Design, revise, evaluate and debug prompt artifacts - system prompts, agent and skill definitions, rule files, tool contracts, graders - for any model. Asks for the target model, delivery context and objective when they are missing, and repairs failing prompts from their actual outputs.
+
+Skill
+bogheorghiu/prompt-design
+1Password Developer Tools icon
+1Password Developer Tools
+Keep secrets, API keys, and tokens out of committed .env files by importing and mounting them as 1Password Developer Environments.
+
+Local MCP server & skill
+1password/1password-claude-plugin
+apollo icon
+apollo
+Prospect, enrich leads, load outreach sequences, and query sales analytics with Apollo.io — one-click MCP server integration for Claude Code and Cowork.
+
+Connector & skills
+apolloio/apollo-mcp-plugin
+TradeOS AI
+Community
+TradeOS MCP for Claude: agentic technical analysis of XAUUSD, stocks, crypto, and forex with multi-timeframe charts, ticker search, and macro context. Build AI trading agents for 24/7 smart alerts—no coding required. After installation, connect TradeOS and sign in via Settings > Connectors (Claude Code: /mcp).
+
+Connector & skill
+tradeos-ai/tradeos-mcp
+TradingCalc
+Community
+Exact trading math for Claude: Black-Scholes and options payoff, forex position size and pip value, VaR and Sharpe, plus crypto futures PnL and liquidation. Deterministic tools, not AI estimates; the current tool list is on tradingcalc.io and in the MCP tools/list reply.
+
+Connector & skill
+skalinin909/tradingcalc-mcp
+servicenow-sdk icon
+servicenow-sdk
+Create, edit, and deploy ServiceNow applications with the Fluent SDK effortlessly through Claude. Helps developers build, extend, and manage ServiceNow applications, workflows, and agents using the ServiceNow SDK.
+
+Skill
+servicenow/sdk
+securitymaxxing
+Community
+Evidence-based application security for Claude Code. Slash commands that audit your codebase for real, exploitable vulnerabilities (OWASP Top 10, API Top 10, LLM Top 10) with file:line proof and patches, plus skills that make Claude write secure code by default. Built for software engineers and vibe coders alike.
+
+Commands & skills
+kenjichristopherv-del/securitymaxxing
+cocounsel-legal
+CoCounsel Legal delivers comprehensive Westlaw Deep Research reports with inline, linked citations to Westlaw and Practical Law sources.
+
+Connector & skill
+anthropics/claude-for-legal
+Amazon Selling Partner icon
+Amazon Selling Partner
+Connect your Amazon Seller Central account to Claude. Ask about sales, inventory, and listing performance and get recommendations grounded in your own data, not generic advice. Review and approve every action, without switching back to Seller Central. Currently in beta.
+
+Commands, connector & skills
+By Amazon
+Asset Generator icon
+Asset Generator
+Community
+On-brand images and visual assets in Claude Code and Codex with Blueprint Studio Asset Generator, from Blueprint Studio, a design and development studio. Studio clients get their official logos, brand guides and Styles built in.
+
+Agents, connector & skills
+blueprint-studio-ai/claude-code-asset-generator
+Slideworks icon
+Slideworks
+New
+Build consulting-grade PowerPoint decks from Slideworks' curated library: browses its reference slides and core layouts for each slide, renders the deck on the Slideworks master, inserts it once.
+
+Connector & skill
+By Slideworks
+Claude ghost writer
+Community
+Collaborative ghost writing assistant for books and long-form writing. Full onboarding (author interview, book brainstorm, voice fingerprint) + structured writing cycle (concept dialogue, drafting, hostile critique, integration). Supports 6 genre presets, 5 reader personas, long-form mode, and session resume. Based on the quantum_fatalism writing method.
+
+Skills
+simonediroma/claude-ghost-writer
+OWASP Security Audit
+Community
+Audits your codebase against the OWASP Top 10:2025 and produces an evidence-backed security report. Detects the actual stack and execution context, rates severity and confidence separately, masks secrets, and asks before running project or third-party code.
+
+Skill
+ayman-benmada/owasp-security-audit
+Grafana Cloud icon
+Grafana Cloud
+Hosted MCP server for AI-assisted Grafana Cloud observability — no local installation required.
+
+Connector & skill
+grafana/ai-marketplace
+Cold Email, LinkedIn Outreach & Deliverability
+Community
+Cold email and LinkedIn outreach for B2B prospecting: write cold outreach emails, subject lines, follow-ups and LinkedIn connection requests or messages. Use it when nobody replies to your sales emails (paste one to see why and get a rewrite), a prospect went quiet after your first email and needs a follow-up, your emails land in spam or junk, or you have notes about a prospect or a page you link and want a personalized first line. Checks an email, merge fields, opt-out line and pasted SPF, DKIM
+
+Skills
+grayskripko/marketing-skills
+Career Navigator
+Community
+AI-powered end-to-end job search companion. Combines recruiter, career coach, reverse recruiter, and market analyst into a single intelligent platform with a feedback loop that learns what works for you.
+
+Agents, connectors & skills
+tmargolis/career-navigator
+NVIDIA Skills icon
+NVIDIA Skills
+Find the right NVIDIA skill for GPU acceleration, CUDA, AI agents, data loading, training, inference, robotics, Physical AI, Omniverse, simulation, and other NVIDIA-powered workflows.
+
+Hooks & skill
+nvidia/skills
+Langfuse icon
+Langfuse
+Skills for working with Langfuse, the open-source LLM engineering platform for tracing, prompt management, and evaluation.
+
+Skills
+langfuse/skills
+Arcads AI
+Community
+Reusable AI skills for creating high-converting ads with Arcads — spy on competitors, clone winning hooks and static ads, and route any image/video generation to the right Arcads MCP tool.
+
+Connector & skills
+arcads-ai/skills
+Grafana (self-hosted) icon
+Grafana (self-hosted)
+For self-hosted Grafana, or any Grafana with a service-account token: dashboards, Prometheus, Loki, alerting, incidents, and OnCall via the Grafana MCP server, run locally in Docker.
+
+Local MCP server & skill
+grafana/ai-marketplace
+claude-context-auto-handoff
+Community
+Automatically saves session context and generates handoff manifests before Claude compacts or stops.
+
+Hooks, local MCP servers & skills
+ethualo/claude-context-auto-handoff
+employment-legal icon
+employment-legal
+Reviews hires and terminations for jurisdiction-specific risk flags, classifies workers against the controlling state test, tracks leave deadlines before they're missed, runs internal investigations, and drafts policies with state supplements where the law differs.
+
+Agent, connectors & skills
+anthropics/claude-for-legal
+incident.io icon
+incident.io
+Makes your agent fluent in incident.io: responding to and investigating incidents, working with on-call schedules and escalations, and authoring the operational content — runbooks, skills, and plugins — that incident.io investigations draw on. Bundles the official incident.io MCP server.
+
+Connector & skills
+incident-io/skills
+AdCopilot for Google Ads, Google Analytics, Google Search Console & Google Tag Manager
+Community
+The AI agent that runs your Google Ads. Audit wasted spend, mine search terms, build campaigns and fix conversion tracking, with Google Analytics, Google Search Console and Google Tag Manager live in the same chat. AdCopilot proposes each change first. For a hard stop, set your AI client to ask before AdCopilot's write tools: Needs approval in Claude; in Cursor, use the Allowlist run mode and keep them off the allowlist (Cursor's cloud agents never ask). AdCopilot never deletes anything but a
+
+Agent, commands, connector & skills
+atromxintelligence/adcopilot-claude-plugin
+3D CAD Converter
+3D CAD Converter on your Windows PC from your AI agent: converting STEP, IGES, STL, OBJ, FBX, glTF, 3MF and other 3D/CAD files. Runs locally on your files.
+
+Local MCP server & skill
+By ContentaSoft AB
+codex-review
+Community
+Send your implementation plan to OpenAI Codex CLI for iterative review. Claude and Codex go back-and-forth until Codex approves the plan.
+
+Skills
+lud1161/codex-review-skill
+Hunter icon
+Hunter
+Find and verify professional email addresses, search contacts by domain, enrich company and person data, organize leads and lists, run outreach sequences, and push to your CRM -- directly in Claude.
+
+Connector & skills
+hunter-io/claude-plugin
+corporate-legal icon
+corporate-legal
+Runs M&A diligence at scale with cited tabular review, builds disclosure schedules and closing checklists, drafts board consents and minutes in house format, and tracks entity compliance deadlines across jurisdictions.
+
+Agent, connectors & skills
+anthropics/claude-for-legal
+Tavily icon
+Tavily

@@ -13,6 +13,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
+import AgentBuilder from './components/AgentBuilder';
 import HomePage, { type AppView } from './components/HomePage';
 import LiveConsole from './components/LiveConsole';
 import Playground from './components/Playground';
@@ -334,6 +335,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => navigateTo('agents')}
+              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeView === 'agents'
+                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              Agent Builder
+            </button>
+            <button
+              type="button"
               onClick={() => navigateTo('playground')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'playground'
@@ -356,20 +368,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigateTo('files')}
-              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'files'
-                  ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
-              }`}
-            >
-              Python Source
-            </button>
-            <button
-              type="button"
               onClick={() => navigateTo('deploy')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'deploy'
+                activeView === 'deploy' || activeView === 'files'
                   ? 'border-cyan-600 dark:border-cyan-400 text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:border-slate-300 dark:hover:border-slate-700'
               }`}
@@ -421,6 +422,7 @@ export default function App() {
             {(
               [
                 ['home', 'Home'],
+                ['agents', 'Agent Builder'],
                 ['playground', 'Playground'],
                 ['console', 'Admin Console'],
                 ['dashboard', 'Sanitizer Lab'],
@@ -448,13 +450,21 @@ export default function App() {
       {/* Main Content */}
       <main
         className={
-          activeView === 'console' || activeView === 'home' || activeView === 'playground'
+          activeView === 'console' ||
+          activeView === 'home' ||
+          activeView === 'playground' ||
+          activeView === 'agents'
             ? 'flex-1 flex flex-col'
             : 'max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1'
         }
       >
         {/* HOME PAGE */}
         {activeView === 'home' && <HomePage liveOrigin={liveOrigin} onNavigate={navigateTo} />}
+
+        {/* AI AGENT BUILDER */}
+        {activeView === 'agents' && (
+          <AgentBuilder liveOrigin={liveOrigin} onNavigate={navigateTo} />
+        )}
 
         {/* API PLAYGROUND */}
         {activeView === 'playground' && (
@@ -594,7 +604,21 @@ export default function App() {
 
         {/* VIEW 3: DEPLOYMENT & AGENT SETUP */}
         {activeView === 'deploy' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="space-y-5">
+            <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
+                Looking for the standalone Python FastAPI codebase, Dockerfile, and templates?
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('files')}
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#151b27] dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileCode className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                <span>Browse Python Source Files</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="bg-white dark:bg-[#0f131c] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
               <div className="text-sm font-semibold text-slate-900 dark:text-white">
                 1. Claude Code Setup (Live Endpoint)
@@ -644,6 +668,7 @@ uvicorn main:app --host 0.0.0.0 --port 8080 --reload`}
   --allow-unauthenticated \\
   --set-env-vars "ADMIN_PASSWORD=change-me,DATABASE_URL=postgresql+asyncpg://USER:PASS@HOST/DB?sslmode=require"`}
               </pre>
+            </div>
             </div>
           </div>
         )}
