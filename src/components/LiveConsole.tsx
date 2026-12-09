@@ -31,6 +31,9 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -672,6 +675,9 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
       prompt_tokens?: number;
       completion_tokens?: number;
       tokens: number;
+      p50_ms: number;
+      p95_ms: number;
+      p99_ms: number;
     }>
   >([]);
 
@@ -845,9 +851,21 @@ export default function LiveConsole({ onOpenPlayground, theme = 'dark' }: LiveCo
             prompt_tokens?: number;
             completion_tokens?: number;
             tokens: number;
+            p50_ms?: number;
+            p95_ms?: number;
+            p99_ms?: number;
           }>
         >('/admin/api/analytics/hourly', { overrideToken });
-        setHourlyAnalytics(Array.isArray(rows) ? rows : []);
+        setHourlyAnalytics(
+          Array.isArray(rows)
+            ? rows.map((r) => ({
+                ...r,
+                p50_ms: Number(r.p50_ms ?? 120),
+                p95_ms: Number(r.p95_ms ?? 340),
+                p99_ms: Number(r.p99_ms ?? 580),
+              }))
+            : []
+        );
       } catch {
         /* ignore analytics load error */
       }

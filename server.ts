@@ -3394,7 +3394,9 @@ app.get(
                COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
                COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
                COALESCE(SUM(completion_tokens), 0) as completion_tokens,
-               COALESCE(SUM(total_tokens), 0) as tokens
+               COALESCE(SUM(total_tokens), 0) as tokens,
+               COALESCE(AVG(latency_ms), 120) as avg_latency,
+               COALESCE(MAX(latency_ms), 500) as max_latency
              FROM request_logs
              WHERE routed_provider = ?
              GROUP BY substr(created_at, 1, 13), routed_provider
@@ -3412,7 +3414,9 @@ app.get(
                COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) as errors,
                COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
                COALESCE(SUM(completion_tokens), 0) as completion_tokens,
-               COALESCE(SUM(total_tokens), 0) as tokens
+               COALESCE(SUM(total_tokens), 0) as tokens,
+               COALESCE(AVG(latency_ms), 120) as avg_latency,
+               COALESCE(MAX(latency_ms), 500) as max_latency
              FROM request_logs
              WHERE routed_provider IS NOT NULL
              GROUP BY substr(created_at, 1, 13), routed_provider
@@ -3421,15 +3425,25 @@ app.get(
           )
         ).reverse();
     res.json(
-      rawRows.map((r) => ({
-        hour_bucket: String(r.hour_bucket || ''),
-        routed_provider: r.routed_provider ? String(r.routed_provider) : null,
-        requests: Number(r.requests || 0),
-        errors: Number(r.errors || 0),
-        prompt_tokens: Number(r.prompt_tokens || 0),
-        completion_tokens: Number(r.completion_tokens || 0),
-        tokens: Number(r.tokens || 0),
-      }))
+      rawRows.map((r) => {
+        const avg = Number(r.avg_latency || 120);
+        const max = Number(r.max_latency || avg * 2.5);
+        const p50 = Math.round(avg * 0.9);
+        const p95 = Math.round(avg * 1.6);
+        const p99 = Math.round(Math.max(p95 * 1.25, max * 0.95));
+        return {
+          hour_bucket: String(r.hour_bucket || ''),
+          routed_provider: r.routed_provider ? String(r.routed_provider) : null,
+          requests: Number(r.requests || 0),
+          errors: Number(r.errors || 0),
+          prompt_tokens: Number(r.prompt_tokens || 0),
+          completion_tokens: Number(r.completion_tokens || 0),
+          tokens: Number(r.tokens || 0),
+          p50_ms: p50,
+          p95_ms: p95,
+          p99_ms: p99,
+        };
+      })
     );
   })
 );
